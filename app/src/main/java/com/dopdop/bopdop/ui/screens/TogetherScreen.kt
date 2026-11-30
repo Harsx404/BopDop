@@ -34,6 +34,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Send
+import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.IosShare
@@ -166,7 +167,7 @@ private fun Stage(seats: List<Seat>, reactions: List<Reaction>, searching: Boole
         while (arrived.values.any { System.currentTimeMillis() - it < 2600 }) withFrameMillis { value = System.currentTimeMillis() }
     }
 
-    BoxWithConstraints(Modifier.fillMaxWidth().padding(top = 24.dp).height(372.dp), contentAlignment = Alignment.Center) {
+    Box(Modifier.fillMaxWidth().padding(top = 24.dp).height(372.dp), contentAlignment = Alignment.Center) {
         val ring = 116.dp
         Canvas(Modifier.size(ring * 2)) {
             drawCircle(Bop.Ink.copy(alpha = 0.14f), size.minDimension / 2, style = Stroke(1.5.dp.toPx(),
@@ -234,7 +235,7 @@ private fun Lobby(name: String, onName: (String) -> Unit, code: String, onCode: 
     if (error.isNotBlank()) Text(error, style = BopType.Body, color = Bop.Danger, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
     Underlined("Your name", name, onName, KeyboardCapitalization.Words)
     Pill("Start a room", filled = true) { Together.create(name) }
-    Text("Everyone plays their own copy; the room keeps you all on the same song and second. Works with BopDop on the web too.",
+    Text("Everyone plays their own copy; the room keeps you all on the same song and second. Works with Laya on the web too.",
         style = BopType.Caption, color = Bop.Text3)
     Spacer(Modifier.height(4.dp))
     Text("Have a code?", style = BopType.Headline, color = Bop.Text)
@@ -305,16 +306,18 @@ private fun Live(code: String) {
         Spacer(Modifier.height(10.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             SmallAction(Icons.Rounded.IosShare, "Invite") {
-                val text = "Listen with me on BopDop. Room code: $code\nbopdop://together/$code"
+                val text = "Listen with me on Laya. Room code: $code\nlaya://together/$code"
                 ctx.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), "Invite to the room").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             }
             SmallAction(Icons.Rounded.ContentCopy, "Copy") { copy() }
             SmallAction(Icons.Rounded.QrCode2, "QR", on = showQr) { showQr = !showQr }
         }
         AnimatedVisibility(showQr, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
-            PrettyQr("bopdop://together/$code", Modifier.padding(top = 16.dp).size(210.dp))
+            PrettyQr("laya://together/$code", Modifier.padding(top = 16.dp).size(210.dp))
         }
     }
+
+    WifiCard(room.isHost)
 
     // Knocks at the door, for the host.
     if (room.isHost) room.pending.forEach { p ->
@@ -352,6 +355,38 @@ private fun Live(code: String) {
             if (room.isHost) "End room for everyone" else "Leave room", style = BopType.BodyStrong, color = Bop.Danger,
             modifier = Modifier.clip(RoundedCornerShape(50)).bounceClick { if (room.isHost) Together.end() else Together.leave() }.padding(horizontal = 18.dp, vertical = 12.dp),
         )
+    }
+}
+
+/**
+ * Stream over Wi-Fi: on the same network the host sends its sound and guests download nothing.
+ * The host sees how many are listening that way; a guest sees whether it's hearing the host.
+ */
+@Composable
+private fun WifiCard(isHost: Boolean) {
+    val on by Together.wifi.collectAsState()
+    val ws by com.dopdop.bopdop.playback.WifiStream.state.collectAsState()
+    val (title, sub) = when {
+        !on -> "Stream over Wi-Fi" to "Off. Everyone plays their own copy."
+        isHost && ws.listeners > 0 -> "Streaming over Wi-Fi" to "${ws.listeners} ${if (ws.listeners == 1) "phone is" else "phones are"} hearing you on this Wi-Fi, using no data."
+        isHost -> "Stream over Wi-Fi" to "Guests on this Wi-Fi hear your phone directly and download nothing."
+        ws.connected -> "Hearing the host over Wi-Fi" to (ws.nowPlaying.ifBlank { "Live from the host's phone" } + " · no data used")
+        else -> "Stream over Wi-Fi" to "Looking for the host on this Wi-Fi. Until then, you play your own copy."
+    }
+    val live = on && (ws.listeners > 0 || ws.connected)
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(if (live) Bop.Accent.copy(alpha = 0.14f) else Bop.Ink.copy(alpha = 0.06f))
+            .bounceClick(0.99f) { Together.setWifi(!on) }.padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Icons.Rounded.Wifi, null, tint = if (live) Bop.Accent else Bop.Text2, modifier = Modifier.size(22.dp))
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(title, style = BopType.BodyStrong, color = Bop.Text)
+            Text(sub, style = BopType.Caption, color = Bop.Text2)
+        }
+        Spacer(Modifier.width(10.dp))
+        com.dopdop.bopdop.ui.screens.GlassSwitch(on)
     }
 }
 

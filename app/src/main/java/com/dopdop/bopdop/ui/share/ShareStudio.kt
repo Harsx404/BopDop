@@ -325,7 +325,7 @@ private fun Brand() {
             Text("B", style = BopType.Micro.copy(fontSize = 9.sp, letterSpacing = 0.sp), color = Color(0xFF15161B))
         }
         Spacer(Modifier.width(5.dp))
-        Text("BopDop", style = BopType.Caption.copy(fontWeight = FontWeight(700)), color = Color.White)
+        Text("Laya", style = BopType.Caption.copy(fontWeight = FontWeight(700)), color = Color.White)
     }
 }
 
@@ -364,7 +364,7 @@ private fun BackdropDots(t: Track, palette: ArtPalette, kind: CardKind, selected
     }
 }
 
-/** BopDop's own actions (copy, more): a glyph on a soft disc. */
+/** Laya's own actions (copy, more): a glyph on a soft disc. */
 @Composable
 private fun Target(icon: ImageVector, label: String, onClick: () -> Unit) {
     Column(Modifier.width(64.dp).bounceClick(0.92f, onClick = onClick), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -467,7 +467,7 @@ internal fun linesNow(l: Lyrics, positionMs: Long): List<String> {
 private fun cardFile(ctx: Context, bmp: Bitmap, name: String): Uri {
     val dir = File(ctx.cacheDir, "share").apply { mkdirs() }
     val safe = name.lowercase().replace(Regex("[^\\p{L}\\p{N}]+"), "-").trim('-').take(40).ifEmpty { "song" }
-    val f = File(dir, "bopdop-$safe.png")
+    val f = File(dir, "laya-$safe.png")
     f.outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
     return FileProvider.getUriForFile(ctx, "${ctx.packageName}.files", f)
 }

@@ -34,7 +34,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
-/** Whether BopDop's own screen is showing; the island moves out of the app only when it isn't. */
+/** Whether Laya's own screen is showing; the island moves out of the app only when it isn't. */
 object AppVisibility {
     private val _foreground = MutableStateFlow(false)
     val foreground: StateFlow<Boolean> = _foreground.asStateFlow()
@@ -83,10 +83,14 @@ internal class IslandOverlay(private val ctx: Context, private val player: () ->
     /** Collapsed, the window is just the pill and its tap tab, so it never covers the app below. */
     private var windowLeft by mutableStateOf(0)
 
+    /** The screen's width: from the window's metrics on Android 11+, the display's before that. */
+    private fun screenWidth(): Int =
+        if (android.os.Build.VERSION.SDK_INT >= 30) wm.currentWindowMetrics.bounds.width() else ctx.resources.displayMetrics.widthPixels
+
     private fun params(expanded: Boolean): WindowManager.LayoutParams {
         val density = ctx.resources.displayMetrics.density
         val cut = cutout()
-        val screenW = wm.currentWindowMetrics.bounds.width()
+        val screenW = screenWidth()
         val box = cut?.let { com.dopdop.bopdop.ui.island.collapsedBounds(it, density, screenW) }
         val h = if (expanded) (cut?.centerY() ?: 0) + (180 * density).toInt() else box?.bottom ?: 0
         windowLeft = if (expanded) 0 else box?.left ?: 0
@@ -125,7 +129,7 @@ internal class IslandOverlay(private val ctx: Context, private val player: () ->
                             next = { p.seekToNextMediaItem() }, previous = { p.seekToPreviousMediaItem() },
                             open = { expandTo(false); openApp() },
                         ),
-                        cut, expanded, ::expandTo, wm.currentWindowMetrics.bounds.width(), windowLeft,
+                        cut, expanded, ::expandTo, screenWidth(), windowLeft,
                     )
                     }
                 }

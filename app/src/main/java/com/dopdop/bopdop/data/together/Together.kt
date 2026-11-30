@@ -58,7 +58,7 @@ data class RoomState(
 }
 
 /**
- * Listen Together, on the same relay and wire format as the BopDop web app
+ * Listen Together, on the same relay and wire format as the Laya web app
  * (workers/party): nobody streams audio to anyone — every phone plays its own copy and the
  * room only carries the queue and the playback position, stamped with server time.
  */
@@ -93,6 +93,39 @@ object Together {
 
     fun init(context: Context) {
         if (prefs == null) prefs = context.getSharedPreferences("together", Context.MODE_PRIVATE)
+        _wifi.value = prefs?.getBoolean("wifi", true) ?: true
+        com.dopdop.bopdop.playback.WifiStream.init(context)
+        watchWifi()
+    }
+
+    private val _wifi = MutableStateFlow(true)
+    /** Stream over Wi-Fi: on the same network the host sends its sound, so guests download nothing. */
+    val wifi: StateFlow<Boolean> = _wifi.asStateFlow()
+    fun setWifi(on: Boolean) { _wifi.value = on; prefs?.edit()?.putBoolean("wifi", on)?.apply() }
+
+    /** The last queue and sync from the room while hearing the host over Wi-Fi; applied if that stops. */
+    private var heldQueue: Pair<JSONArray?, Int>? = null
+    private var heldSync: JSONObject? = null
+
+    /** Host sends, guests listen, while the room is live and Wi-Fi streaming is on. */
+    private fun watchWifi() = scope.launch {
+        val ws = com.dopdop.bopdop.playback.WifiStream
+        ws.onGuestLost = {
+            // Back to this phone's own copy, at the room's place.
+            scope.launch {
+                heldQueue?.let { (items, i) -> applyQueue(items, i) }
+                heldSync?.let { applySync(it) }
+                heldQueue = null; heldSync = null
+            }
+        }
+        launch { PlayerConnection.current.collect { t -> ws.nowPlaying(t?.let { "${it.title} · ${it.artist.substringBefore(",")}" }.orEmpty()) } }
+        combine(_state, _wifi) { st, on -> Triple(st.live && on, st.isHost, st.code) }.distinctUntilChanged().collect { (go, host, code) ->
+            when {
+                !go -> ws.stop()
+                host -> ws.host(code)
+                else -> ws.listen(code)
+            }
+        }
     }
 
     var name: String
@@ -227,6 +260,7 @@ object Together {
     // --- inbound ---------------------------------------------------------------------------
 
     private fun applyQueue(items: JSONArray?, index: Int) {
+        if (com.dopdop.bopdop.playback.WifiStream.receiving) { heldQueue = items to index; return }
         val list = (0 until (items?.length() ?: 0)).mapNotNull { fromWire(items!!.optJSONObject(it)) }
         if (list.isEmpty()) return
         val i = index.coerceIn(0, list.lastIndex)
@@ -239,6 +273,7 @@ object Together {
     }
 
     private fun applySync(m: JSONObject) {
+        if (com.dopdop.bopdop.playback.WifiStream.receiving) { heldSync = m; return }
         val id = m.optString("id")
         val queue = PlayerConnection.queue.value
         val index = queue.indexOfFirst { it.id == id || it.id == "sv:$id" }

@@ -33,7 +33,7 @@ data class AddonStream(val url: String, val codec: String, val kbps: Int, val sa
 /**
  * Lossless and Dolby Atmos from add-ons: HTTP servers the user adds by URL, speaking the
  * common music add-on protocol (`/manifest.json`, `/search?q=`, `/stream/{id}`, JSON only; nothing
- * from an add-on ever runs on the phone). BopDop ships none: what an add-on serves, and whether
+ * from an add-on ever runs on the phone). Laya ships none: what an add-on serves, and whether
  * you may use it, is between you and whoever runs it.
  *
  * When "Lossless from add-ons" is on, a song is looked up on each add-on in order and played

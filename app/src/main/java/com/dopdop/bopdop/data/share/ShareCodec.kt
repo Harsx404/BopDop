@@ -8,7 +8,7 @@ import java.io.ByteArrayOutputStream
 import java.util.zip.Deflater
 import java.util.zip.Inflater
 
-/** What a BopDop share link / QR code carries. */
+/** What a Laya share link / QR code carries. */
 sealed interface SharePayload {
     /** A user playlist: its name and track ids ("yt:…" / "sv:…"). [total] = size before trimming to fit a code. */
     data class Playlist(val name: String, val ids: List<String>, val total: Int = ids.size) : SharePayload
@@ -22,7 +22,9 @@ sealed interface SharePayload {
  * code stays small; QR codes carry up to [QR_MAX_TRACKS] songs so they scan at a glance.
  */
 object ShareCodec {
-    const val SCHEME = "bopdop"
+    const val SCHEME = "laya"
+    /** Links shared before the rename. */
+    const val OLD_SCHEME = "bopdop"
     const val HOST = "share"
     /** Most songs a QR keeps scannable once it carries a centre logo (error correction H). */
     const val QR_MAX_TRACKS = 30
@@ -42,7 +44,7 @@ object ShareCodec {
 
     fun decode(text: String): SharePayload? = runCatching {
         val u = Uri.parse(text.trim())
-        if (u.scheme != SCHEME || u.host != HOST) return null
+        if (u.scheme != SCHEME && u.scheme != OLD_SCHEME || u.host != HOST) return null
         val seg = u.pathSegments
         when (seg.firstOrNull()) {
             "p" -> unpack(inflate(unb64(seg[1])))

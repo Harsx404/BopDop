@@ -47,9 +47,12 @@ class MainActivity : ComponentActivity() {
         }
         setContent {
             // Light or dark, from Settings (Auto follows the phone); set before anything reads the tokens.
-            val mode by LibraryStore.state.map { it.settings.themeMode }.collectAsState(LibraryStore.settings.themeMode)
+            val mode by androidx.compose.runtime.remember { LibraryStore.state.map { it.settings.themeMode } }.collectAsState(LibraryStore.settings.themeMode)
+            // The AMOLED theme is dark by nature: true black whatever the light/dark setting.
+            val amoled by androidx.compose.runtime.remember { LibraryStore.state.map { it.settings.themePack == com.dopdop.bopdop.data.ThemePacks.AMOLED_ID } }
+                .collectAsState(LibraryStore.settings.themePack == com.dopdop.bopdop.data.ThemePacks.AMOLED_ID)
             val systemDark = androidx.compose.foundation.isSystemInDarkTheme()
-            com.dopdop.bopdop.ui.theme.Bop.dark = when (mode) {
+            com.dopdop.bopdop.ui.theme.Bop.dark = amoled || when (mode) {
                 com.dopdop.bopdop.data.ThemeMode.DARK -> true
                 com.dopdop.bopdop.data.ThemeMode.LIGHT -> false
                 com.dopdop.bopdop.data.ThemeMode.SYSTEM -> systemDark
@@ -68,7 +71,7 @@ class MainActivity : ComponentActivity() {
     override fun onStop() {
         super.onStop()
         com.dopdop.bopdop.playback.AppVisibility.set(false)
-        // A new home-screen icon is switched in only now: doing it while BopDop is on screen
+        // A new home-screen icon is switched in only now: doing it while Laya is on screen
         // closes the app (see AppIcon.choose).
         if (!isChangingConfigurations) AppIcon.applyPending(applicationContext)
     }
@@ -81,7 +84,16 @@ class MainActivity : ComponentActivity() {
     private fun handle(intent: Intent?) {
         if (intent?.getBooleanExtra(EXTRA_OPEN_PLAYER, false) == true) openPlayer.value++
         intent?.getStringExtra(EXTRA_QUICK)?.let { quick.value = it }
-        intent?.data?.takeIf { it.scheme == "bopdop" && (it.host == "share" || it.host == "together") }?.let { sharedLink.value = it.toString() }
+        // "Play … on Laya": the best song match starts, with its radio after it.
+        if (intent?.action == android.provider.MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH) {
+            val query = intent.getStringExtra(android.app.SearchManager.QUERY).orEmpty().trim()
+            lifecycleScope.launch {
+                val hit = if (query.isEmpty()) null else runCatching { com.dopdop.bopdop.data.ytm.YtMusic.searchSongs(query).firstOrNull() }.getOrNull()
+                if (hit != null) PlayerConnection.playSingle(hit, "Voice search") else PlayerConnection.resumeAfterShorts()
+                openPlayer.value++
+            }
+        }
+        intent?.data?.takeIf { (it.scheme == "laya" || it.scheme == "bopdop") && (it.host == "share" || it.host == "together" || it.host == "pack") }?.let { sharedLink.value = it.toString() }
     }
 
     companion object {

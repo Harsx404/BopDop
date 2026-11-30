@@ -13,7 +13,7 @@
         android:src="@drawable/widget_preview_up"
         android:importantForAccessibility="no" />
 
-    <FrameLayout android:id="@+id/widget_open" android:layout_width="match_parent" android:layout_height="86dp" android:contentDescription="Open BopDop" />
+    <FrameLayout android:id="@+id/widget_open" android:layout_width="match_parent" android:layout_height="86dp" android:contentDescription="Open Laya" />
     <FrameLayout android:id="@+id/widget_toggle" android:layout_width="42dp" android:layout_height="42dp" android:contentDescription="Play or pause"
         android:layout_gravity="top|end" android:layout_margin="14dp" />
     <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="86dp"

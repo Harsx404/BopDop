@@ -10,3 +10,9 @@ dist/
 # Release signing key (never commit)
 release.keystore
 *.jks
+
+# Theme-pack signing key (never commit)
+keys/
+
+# Design exports (art zips, concept folders): kept locally, not in the repo
+output/

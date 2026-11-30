@@ -20,7 +20,7 @@ import coil3.request.allowHardware
  * bar. Phones show these in their own island or status-bar chip — Samsung's Now Bar, OnePlus Live
  * Alerts, vivo/iQOO Origin Island, Xiaomi Super Island, Pixel's status chip — which don't pick up
  * ordinary media notifications from apps they haven't listed. Shown while music plays, gone when
- * it pauses or stops; off in Settings, or when the user turns promotion off for BopDop.
+ * it pauses or stops; off in Settings, or when the user turns promotion off for Laya.
  */
 internal class LiveUpdate(private val ctx: Context) {
     private val nm = ctx.getSystemService(NotificationManager::class.java)
@@ -65,7 +65,7 @@ internal class LiveUpdate(private val ctx: Context) {
             .setSmallIcon(R.drawable.ic_launcher_mono)
             .setContentTitle(t.title)
             .setContentText(t.artist)
-            .setSubText("BopDop")
+            .setSubText("Laya")
             .setContentIntent(open)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
@@ -77,7 +77,7 @@ internal class LiveUpdate(private val ctx: Context) {
             .setStyle(style)
             .addAction(Notification.Action.Builder(null, "Pause", mediaKey(android.view.KeyEvent.KEYCODE_MEDIA_PAUSE)).build())
             .addAction(Notification.Action.Builder(null, "Next", mediaKey(android.view.KeyEvent.KEYCODE_MEDIA_NEXT)).build())
-            .setRequestPromotedOngoing(true)
+            .apply { if (Build.VERSION.SDK_INT_FULL >= Build.VERSION_CODES_FULL.BAKLAVA_1) setRequestPromotedOngoing(true) }
             .build()
         nm.notify(ID, n)
         shown = true

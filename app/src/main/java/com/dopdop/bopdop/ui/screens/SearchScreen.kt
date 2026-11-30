@@ -346,6 +346,10 @@ private fun Results(q: String, filter: Filter, onFilter: (Filter) -> Unit) {
                         val topArtist = r.artists.firstOrNull { it.title.equals(q, true) }
                         val top: Any? = topArtist ?: r.tracks.firstOrNull()
                         if (top != null) item { TopResult(top) }
+                        // Typed a line of a song? The songs whose lyrics really hold it, with the line.
+                        if (cat == Catalog.YOUTUBE && com.dopdop.bopdop.data.lyrics.LyricsSearch.looksLikeLyrics(q)) item(key = "lyricsearch:$q") {
+                            LyricHits(q, r.tracks, from)
+                        }
                         if (r.tracks.isNotEmpty()) {
                             item { SectionHeader("Songs", action = "See all") { onFilter(Filter.SONGS) } }
                             val first = r.tracks.take(5)
@@ -367,6 +371,34 @@ private fun Results(q: String, filter: Filter, onFilter: (Filter) -> Unit) {
                     Filter.ALBUMS -> cardGrid(r.albums)
                     Filter.PLAYLISTS -> cardGrid(r.playlists)
                     Filter.PODCASTS -> cardGrid(r.podcasts)
+                }
+            }
+        }
+    }
+}
+
+/** "From the lyrics": songs whose lyrics hold the typed line, each with the line it matched. */
+@Composable
+private fun LyricHits(q: String, searched: List<com.dopdop.bopdop.data.model.Track>, from: String) {
+    val hits = rememberLoad("lyricsearch:$q", 30 * 60_000L) { com.dopdop.bopdop.data.lyrics.LyricsSearch.find(q, searched) }
+    val list = (hits.state as? Load.Ready)?.value.orEmpty()
+    Column {
+        when {
+            hits.state is Load.Loading -> Text("Looking through lyrics…", style = BopType.Caption, color = Bop.Text2, modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp))
+            list.isNotEmpty() -> {
+                SectionHeader("From the lyrics")
+                list.forEach { h ->
+                    Row(
+                        Modifier.fillMaxWidth().bounceClick(0.98f) { PlayerConnection.startRadio(h.track, from) }.padding(horizontal = 20.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        com.dopdop.bopdop.ui.components.Artwork(h.track.artwork, Modifier.size(50.dp), corner = 8.dp, size = 150)
+                        Spacer(Modifier.width(14.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text("“${h.line}”", style = BopType.BodyStrong, color = Bop.Text, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                            Text("${h.track.title} · ${h.track.artist}", style = BopType.Caption, color = Bop.Text2, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                        }
+                    }
                 }
             }
         }

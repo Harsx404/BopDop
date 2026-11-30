@@ -24,23 +24,24 @@ class RecommenderTest {
         assertTrue("Apna Bana Le" in titles && "Raataan Lambiyan" in titles)
     }
 
-    @Test fun noArtistTwiceInThreeAndAtMostThreeInTwenty() {
-        val pool = (1..8).map { t("a$it", "A song $it", "Artist A") } + (1..8).map { t("b$it", "B song $it", "Artist B") } +
-            (1..8).map { t("c$it", "C song $it", "Artist C") } + (1..8).map { t("d$it", "D song $it", "Artist D") } +
-            (1..8).map { t("e$it", "E song $it", "Artist E") } + (1..8).map { t("f$it", "F song $it", "Artist F") } +
-            (1..8).map { t("g$it", "G song $it", "Artist G") } + (1..8).map { t("h$it", "H song $it", "Artist H") }
-        val out = Recommender.rank(seed, pool, emptyList(), emptyList()) { false }
-        out.take(20).windowed(3).forEach { w -> assertEquals(3, w.map(Recommender::primaryArtist).toSet().size) }
-        assertTrue(out.take(20).groupBy(Recommender::primaryArtist).values.all { it.size <= 3 })
+    @Test fun keepsYouTubesOrderAndOnlyBreaksUpTheSameArtistTwiceInARow() {
+        val pool = listOf(t("1", "One", "A"), t("2", "Two", "A"), t("3", "Three", "B"), t("4", "Four", "C"), t("5", "Five", "D"))
+        val out = Recommender.rank(seed, pool, emptyList(), emptyList()) { false }.map { it.title }
+        assertEquals(listOf("One", "Three", "Two", "Four", "Five"), out)
     }
 
-    @Test fun weavesInLikedSongsByTheseArtists() {
+    @Test fun addsNothingYouTubeDidNotSuggest() {
         val pool = (1..12).map { t("p$it", "New $it", listOf("Arijit Singh", "Pritam", "Shreya Ghoshal", "KK")[it % 4]) }
-        val liked = listOf(t("l1", "Channa Mereya", "Arijit Singh"), t("l2", "Unrelated Fav", "Taylor Swift"))
+        val liked = listOf(t("l1", "Channa Mereya", "Arijit Singh"))
         val out = Recommender.rank(seed, pool, liked, emptyList()) { false }
-        // Due at the fifth slot; goes in there or at the first slot after where Arijit isn't just playing.
-        assertTrue(out.indexOfFirst { it.title == "Channa Mereya" } in 4..6)
-        assertFalse(out.any { it.title == "Unrelated Fav" })
+        assertEquals(pool.toSet(), out.toSet())
+    }
+
+    @Test fun onlyTheLastFewPlaysAreHeldBack() {
+        val history = (1..30).map { t("h$it", "Heard $it", "H$it") }
+        val pool = listOf(t("a", "Heard 3", "H3"), t("b", "Heard 25", "H25"))
+        val out = Recommender.rank(seed, pool, emptyList(), history) { false }.map { it.title }
+        assertEquals(listOf("Heard 25"), out)
     }
 
     @Test fun dropsSongsSkippedTwiceUnlessLiked() {
@@ -57,7 +58,7 @@ class RecommenderTest {
         assertTrue("Liked But Skipped" in out && "Fine Song" in out)
     }
 
-    @Test fun favouriteArtistsMoveUpAndSkippedArtistsSink() {
+    @Test fun skippedArtistsSinkButFavouritesAreNotPushedPastYouTube() {
         val now = 1_000_000_000_000L
         val fav = t("f0", "Old Fav", "Fav Artist")
         val meh = t("m0", "Meh", "Skipped Artist")
@@ -69,7 +70,7 @@ class RecommenderTest {
         val pool = listOf(t("x1", "Skipped Artist Song", "Skipped Artist")) + (1..8).map { t("n$it", "Neutral $it", "Neutral $it") } +
             listOf(t("x2", "Fav Artist New", "Fav Artist"))
         val out = Recommender.rank(seed, pool, emptyList(), emptyList(), Taste.from(stats, emptyList(), now)) { false }.map { it.title }
-        assertTrue(out.indexOf("Fav Artist New") < 9)
+        assertEquals(9, out.indexOf("Fav Artist New"))
         assertTrue(out.indexOf("Skipped Artist Song") > 2)
     }
 }

@@ -108,7 +108,7 @@ object SpotifyCatalog {
     // --- Home ---------------------------------------------------------------------------
 
     /**
-     * Your own Spotify shelves for BopDop's Home: the personal ones ("Made For You", "Recently
+     * Your own Spotify shelves for Laya's Home: the personal ones ("Made For You", "Recently
      * played", your mixes, "Jump back in"); generic charts and podcasts stay out. Falls back to your
      * recently played songs when Spotify's home feed can't be read.
      */
@@ -166,7 +166,7 @@ object SpotifyCatalog {
     )
 }
 
-/** A Spotify song as a BopDop track: it plays from its YouTube Music copy. */
+/** A Spotify song as a Laya track: it plays from its YouTube Music copy. */
 fun SpotifyTrack.toTrack() = Track(
     id = "sp:" + uri.substringAfterLast(':'), title = title, artist = artist, album = album, durationSec = durationSec, artwork = cover,
 )

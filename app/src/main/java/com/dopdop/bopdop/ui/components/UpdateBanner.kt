@@ -20,6 +20,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.BugReport
 import androidx.compose.material.icons.rounded.SystemUpdate
 import com.dopdop.bopdop.ui.festive.ThemedIcon as Icon
 import androidx.compose.material3.Text
@@ -61,7 +62,51 @@ fun updateButtonLabel(s: InstallState) = when (s) {
 }
 
 /**
- * A quiet glass card on Home when a newer BopDop is out: Update downloads it, the cross hides
+ * After a crash or freeze, Home asks once: Send opens the share sheet with the report (nothing is
+ * sent unless you pick where), the cross dismisses it. Either way it isn't asked again for it.
+ */
+@Composable
+fun CrashBanner(modifier: Modifier = Modifier) {
+    val ctx = LocalContext.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val pending by com.dopdop.bopdop.data.ProblemReport.pending.collectAsState()
+    val msg = pending
+    AnimatedVisibility(msg != null, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut(), modifier = modifier) {
+        if (msg == null) return@AnimatedVisibility
+        val shape = RoundedCornerShape(24.dp)
+        Row(
+            Modifier.padding(horizontal = 20.dp, vertical = 6.dp).fillMaxWidth()
+                .glassLite(shape, alpha = 0.6f, shadow = 12.dp).padding(start = 12.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(Modifier.size(40.dp).clip(CircleShape).background(Bop.Ink), contentAlignment = Alignment.Center) {
+                Icon(androidx.compose.material.icons.Icons.Rounded.BugReport, null, tint = Bop.OnInk, modifier = Modifier.size(20.dp))
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(msg, style = BopType.BodyStrong, color = Bop.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text("Send a report so it can be fixed? You choose where it goes.", style = BopType.Caption, color = Bop.Text2, maxLines = 2)
+            }
+            Text(
+                "Send", style = BopType.BodyStrong, color = Bop.OnInk,
+                modifier = Modifier.clip(RoundedCornerShape(50)).background(Bop.Ink).bounceClick {
+                    scope.launch {
+                        runCatching { com.dopdop.bopdop.data.ProblemReport.build(ctx, "") }
+                            .onSuccess { com.dopdop.bopdop.data.ProblemReport.share(ctx, it) }
+                        com.dopdop.bopdop.data.ProblemReport.markSeen(ctx)
+                    }
+                }.padding(horizontal = 14.dp, vertical = 8.dp),
+            )
+            Box(
+                Modifier.size(36.dp).clip(CircleShape).bounceClick(0.9f) { com.dopdop.bopdop.data.ProblemReport.markSeen(ctx) },
+                contentAlignment = Alignment.Center,
+            ) { Icon(Icons.Rounded.Close, "Dismiss", tint = Bop.Text2, modifier = Modifier.size(18.dp)) }
+        }
+    }
+}
+
+/**
+ * A quiet glass card on Home when a newer Laya is out: Update downloads it, the cross hides
  * it until the next version after this one.
  */
 @Composable

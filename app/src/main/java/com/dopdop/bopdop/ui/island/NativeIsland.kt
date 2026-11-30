@@ -7,7 +7,7 @@ import java.util.Locale
  * Phones whose system has its own island-style surface: Samsung's Now Bar (One UI 7), OnePlus
  * Live Alerts and OPPO Fluid Cloud (OxygenOS / ColorOS 15), vivo and iQOO's Origin Island
  * (OriginOS), Xiaomi's Super Island (HyperOS 3). They only take ordinary media notifications from
- * apps they list, so BopDop reaches them with an Android 16 Live Update (see LiveUpdate); this
+ * apps they list, so Laya reaches them with an Android 16 Live Update (see LiveUpdate); this
  * names the phone's island in Settings.
  */
 object NativeIsland {

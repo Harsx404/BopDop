@@ -70,7 +70,9 @@ enum class FestiveGlyph {
 @Composable
 fun FestiveGlyphIcon(glyph: FestiveGlyph, description: String?, modifier: Modifier = Modifier, tint: Color = Bop.Text, active: Boolean = false) {
     val diwali = Bop.diwali
-    val atlas = ImageBitmap.imageResource(when (glyph.ordinal / 16) {
+    // A theme pack's own icon set, in the same three-sheet layout, wins over the festivals'.
+    val packSheets = Bop.pack?.let { p -> androidx.compose.runtime.remember(p.id, p.version) { p.iconSheets() } }
+    val atlas = packSheets?.get(glyph.ordinal / 16) ?: ImageBitmap.imageResource(when (glyph.ordinal / 16) {
         0 -> if (diwali) R.drawable.diwali_icons_a else R.drawable.halloween_icons_a
         1 -> if (diwali) R.drawable.diwali_icons_b else R.drawable.halloween_icons_b
         else -> if (diwali) R.drawable.diwali_icons_c else R.drawable.halloween_icons_c

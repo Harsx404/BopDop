@@ -23,7 +23,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 
 /**
- * Bit-perfect output to USB DACs (Android 14+). With it on and a USB DAC attached, BopDop asks
+ * Bit-perfect output to USB DACs (Android 14+). With it on and a USB DAC attached, Laya asks
  * Android for the DAC's bit-perfect mixer at the song's own sample rate and bit depth, so samples
  * reach the DAC untouched: no resampling, no system volume, no mixing with other sounds. Effects
  * that change samples (equalizer, normalization, crossfade) are bypassed while it's active.

@@ -33,6 +33,15 @@ class Leveler : BaseAudioProcessor() {
     private var meanSquare = 0.0
     private var heardMs = 0L
     private var gain = 1.0
+    /** Set by [adopt]; taken up on the audio thread at the next block. */
+    @Volatile private var seed: DoubleArray? = null
+
+    /**
+     * Carry on from [other]'s state: its gain and the song's loudness so far. Automix's tail
+     * plays the last seconds of the song the main player is on; starting from scratch, it would
+     * measure only those seconds and land on a different gain, so the hand-over would step in volume.
+     */
+    fun adopt(other: Leveler) { seed = doubleArrayOf(other.gain, other.meanSquare) }
 
     override fun onConfigure(inputAudioFormat: AudioFormat): AudioFormat {
         if (inputAudioFormat.encoding != C.ENCODING_PCM_16BIT) return AudioFormat.NOT_SET
@@ -44,6 +53,7 @@ class Leveler : BaseAudioProcessor() {
     override fun queueInput(inputBuffer: ByteBuffer) {
         val bytes = inputBuffer.remaining()
         if (bytes == 0) return
+        seed?.let { s -> seed = null; gain = s[0]; meanSquare = s[1]; heardMs = if (s[1] > 0) 2_000 else 0 }
         val input = inputBuffer.order(ByteOrder.nativeOrder()).asShortBuffer()
         val samples = input.remaining()
         val out = replaceOutputBuffer(bytes)

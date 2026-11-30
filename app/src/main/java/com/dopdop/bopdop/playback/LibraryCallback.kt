@@ -39,11 +39,11 @@ internal class LibraryCallback(private val context: Context) : MediaLibrarySessi
         Futures.immediateFuture(NotificationButtons.result(NotificationButtons.handle(session.player, customCommand)))
 
     override fun onGetLibraryRoot(session: MediaLibrarySession, browser: MediaSession.ControllerInfo, params: LibraryParams?): ListenableFuture<LibraryResult<MediaItem>> =
-        Futures.immediateFuture(LibraryResult.ofItem(folder(ROOT, "BopDop", MediaMetadata.MEDIA_TYPE_FOLDER_MIXED), params))
+        Futures.immediateFuture(LibraryResult.ofItem(folder(ROOT, "Laya", MediaMetadata.MEDIA_TYPE_FOLDER_MIXED), params))
 
     override fun onGetItem(session: MediaLibrarySession, browser: MediaSession.ControllerInfo, mediaId: String): ListenableFuture<LibraryResult<MediaItem>> = scope.future {
         val t = find(mediaId)
-        if (t != null) LibraryResult.ofItem(t.toMediaItem(), null) else LibraryResult.ofError(LibraryResult.RESULT_ERROR_BAD_VALUE)
+        if (t != null) LibraryResult.ofItem(t.toMediaItem(), null) else LibraryResult.ofError(androidx.media3.session.SessionError.ERROR_BAD_VALUE)
     }
 
     override fun onGetChildren(

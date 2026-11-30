@@ -1,5 +1,9 @@
 package com.dopdop.bopdop.ui.player
 
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.zIndex
 import android.view.TextureView
 import android.os.SystemClock
 import androidx.activity.compose.BackHandler
@@ -123,7 +127,7 @@ import kotlinx.coroutines.launch
 /*
  * Shorts with this song, like swiping into Reels: slide the player up and the song's most-viewed
  * Shorts play full screen with sound, one after another as you keep swiping up; pull down on the
- * first one to slide back to the player. Everything plays in BopDop's own player.
+ * first one to slide back to the player. Everything plays in Laya's own player.
  */
 
 /** Just an up arrow under the player controls: slide up (or tap it) for the song's Shorts. */
@@ -293,18 +297,49 @@ internal fun ShortsViewer(seed: Track, first: List<ShortClip>, onClose: (Track) 
         val source = runCatching { ShortsVideoCache.source(context, preloader.get("$id@$cap")) }.getOrNull()
         if (source == null) { playbackError = "Couldn't load this Short. Tap to retry, or swipe for another."; return@LaunchedEffect }
         loadedId = id
+        player.volume = 0f
         player.setMediaSource(source); player.prepare(); player.playWhenReady = canPlay
+        // The sound fades in over its first moment, rather than starting with a jolt on every swipe.
+        while (!player.isPlaying) kotlinx.coroutines.delay(30)
+        val t0 = SystemClock.elapsedRealtime()
+        while (true) {
+            val x = ((SystemClock.elapsedRealtime() - t0) / 350f).coerceIn(0f, 1f)
+            player.volume = x * x * (3 - 2 * x)
+            if (x >= 1f) break
+            kotlinx.coroutines.delay(16)
+        }
     }
     val uri = LocalUriHandler.current
+    val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         VerticalPager(pager, Modifier.fillMaxSize().nestedScroll(back).graphicsLayer { translationY = pull * 0.6f }, key = { clips[it].clip.id }) { page ->
             val item = clips[page]
             val c = item.clip
-            Box(Modifier.fillMaxSize().pointerInput(page) {
+            // Depth swipe: the Short you're leaving sinks back (smaller, rounder, darker, a little slower)
+            // while the next one slides over it.
+            val leavingBy = { ((pager.currentPage - page) + pager.currentPageOffsetFraction) }
+            // The caption and buttons rise in once a Short settles.
+            val settled by animateFloatAsState(if (page == pager.settledPage) 1f else 0f, tween(420, easing = androidx.compose.animation.core.FastOutSlowInEasing), label = "settle$page")
+            Box(Modifier.fillMaxSize().zIndex(if (leavingBy() > 0f) 0f else 1f).graphicsLayer {
+                val o = leavingBy()
+                if (o > 0f) {
+                    val a = o.coerceIn(0f, 1f)
+                    val k = 1f - 0.1f * a
+                    scaleX = k; scaleY = k
+                    translationY = size.height * o * 0.55f
+                    shape = RoundedCornerShape((28 * a).dp)
+                    clip = true
+                }
+            }.drawWithContent {
+                drawContent()
+                val o = leavingBy()
+                if (o > 0f) drawRect(Color.Black.copy(alpha = 0.55f * o.coerceIn(0f, 1f)))
+            }.pointerInput(page) {
                 // Tap pauses; double tap likes, with a heart where you tapped; a long press opens the options.
                 detectTapGestures(
                     onTap = { if (page == pager.settledPage) toggle() },
-                    onDoubleTap = { at -> likeNow(item); session?.act(); hearts += System.nanoTime() to at },
+                    onDoubleTap = { at -> likeNow(item); session?.act(); hearts += System.nanoTime() to at
+                        haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress) },
                     onLongPress = { menuFor = item },
                 )
             }) {
@@ -333,14 +368,16 @@ internal fun ShortsViewer(seed: Track, first: List<ShortClip>, onClose: (Track) 
                     .62f to Color.Transparent, 1f to Color.Black.copy(alpha = .75f))))
                 ShortCaption(
                     item, feed.song(item), feed.suggested(item), found = c.id in feed.songs || item.source == com.dopdop.bopdop.data.ShortsFeed.SEED,
-                    Modifier.align(Alignment.BottomStart).navigationBarsPadding().padding(start = 16.dp, end = 88.dp, bottom = 22.dp),
+                    Modifier.align(Alignment.BottomStart).navigationBarsPadding().padding(start = 16.dp, end = 88.dp, bottom = 22.dp)
+                        .graphicsLayer { alpha = .35f + .65f * settled; translationY = (1f - settled) * 28.dp.toPx() },
                     // A soundtrack's movie or show, or an album, or the artist: their page, with the song playing.
                     onAlbum = { song -> session?.act(); leave(song); app.collapsePlayer(); song.albumId?.let { app.openAlbum(it, song.album, song.artwork) } },
                     onArtist = { song -> session?.act(); leave(song); app.collapsePlayer(); song.artistId?.let { app.openArtist(it, song.artist.substringBefore(",")) } },
                 ) { session?.act(); leave(fullSong(item)) }
                 ShortRail(
                     feed.song(item), liked = c.id in history.likedIds, spinning = page == pager.settledPage && !paused && firstFrame,
-                    modifier = Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(end = 10.dp, bottom = 22.dp),
+                    modifier = Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(end = 10.dp, bottom = 22.dp)
+                        .graphicsLayer { alpha = .35f + .65f * settled; translationX = (1f - settled) * 18.dp.toPx() },
                     onLike = { if (c.id !in history.likedIds) session?.act(); ShortsStore.toggleLike(item.copy(song = fullSong(item))) },
                     onAdd = { session?.act(); app.sheet = Sheet.AddToPlaylist(listOf(fullSong(item))) },
                     onShare = { session?.act(); shareShort(item) },

@@ -6,6 +6,9 @@
     <!-- One-tap updates from the app's own GitHub releases (Settings › About). -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- Listen Together over Wi-Fi: hearing the host's announcement on the local network. -->
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
@@ -45,7 +48,7 @@
         android:supportsRtl="true"
         android:largeHeap="true"
         android:enableOnBackInvokedCallback="true"
-        android:theme="@style/Theme.BopDop">
+        android:theme="@style/Theme.Laya">
 
         <activity
             android:name=".MainActivity"
@@ -53,15 +56,23 @@
             android:launchMode="singleTask"
             android:screenOrientation="portrait"
             android:windowSoftInputMode="adjustResize"
-            android:theme="@style/Theme.BopDop">
+            android:theme="@style/Theme.Laya">
             <!-- The launcher entry is one of the icon aliases below (Settings › App icon). -->
-            <!-- Shared playlists / albums: bopdop://share/… (what the QR codes carry). -->
+            <!-- Voice search: "play … on Laya". -->
+            <intent-filter>
+                <action android:name="android.media.action.MEDIA_PLAY_FROM_SEARCH" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <!-- Shared playlists / albums / rooms / themes: laya://share/… (what the QR codes carry);
+                 bopdop://… links from before the rename still open. -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="laya" />
                 <data android:scheme="bopdop" android:host="share" />
                 <data android:host="together" />
+                <data android:host="pack" />
             </intent-filter>
         </activity>
 
@@ -95,13 +106,13 @@
             </intent-filter>
         </service>
 
-        <!-- Chromecast: the default media receiver plays BopDop's audio urls. -->
+        <!-- Chromecast: the default media receiver plays Laya's audio urls. -->
         <meta-data android:name="com.google.android.gms.cast.framework.OPTIONS_PROVIDER_CLASS_NAME" android:value="androidx.media3.cast.DefaultCastOptionsProvider" />
 
-        <!-- Android Auto: BopDop is a media app the car can browse. -->
+        <!-- Android Auto: Laya is a media app the car can browse. -->
         <meta-data android:name="com.google.android.gms.car.application" android:resource="@xml/automotive_app_desc" />
 
-        <!-- Play from a headset, the car or the system media card after BopDop was closed:
+        <!-- Play from a headset, the car or the system media card after Laya was closed:
              Media3 routes it to onPlaybackResumption. -->
         <receiver
             android:name="androidx.media3.session.MediaButtonReceiver"
@@ -114,7 +125,7 @@
         <receiver
             android:name=".playback.NowPlayingWidget"
             android:exported="false"
-            android:label="BopDop">
+            android:label="Laya">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
@@ -124,7 +135,7 @@
         <receiver
             android:name=".playback.UpNextWidget"
             android:exported="false"
-            android:label="BopDop Up next">
+            android:label="Laya Up next">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
@@ -134,7 +145,7 @@
         <receiver
             android:name=".playback.QuickMixWidget"
             android:exported="false"
-            android:label="BopDop Quick mixes">
+            android:label="Laya Quick mixes">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>

@@ -20,7 +20,7 @@ import org.json.JSONObject
 
 /**
  * Casting: the TV or speaker fetches the audio itself, so each queue item has to carry a real
- * CDN url rather than BopDop's own `bopdop://` address. Urls come from the resolver's cache,
+ * CDN url rather than Laya's own `bopdop://` address. Urls come from the resolver's cache,
  * which [CastPrefetch] keeps warm for the next few songs whenever a Cast device is around.
  * The track itself rides along in customData, so items come back intact when casting stops.
  */

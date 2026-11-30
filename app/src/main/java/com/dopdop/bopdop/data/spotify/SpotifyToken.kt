@@ -25,7 +25,7 @@ import org.json.JSONObject
 /**
  * Access tokens for the signed-in Spotify account.
  *
- * The web player signs its own token request in ways that change with every rebuild, so BopDop
+ * The web player signs its own token request in ways that change with every rebuild, so Laya
  * doesn't imitate it: it opens open.spotify.com in an invisible WebView with the account's cookie,
  * lets Spotify's own script fetch `/api/token`, and reads the answer as it passes. Tokens last
  * about an hour and are reused until then. Pathfinder also wants a client token, which is minted

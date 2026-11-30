@@ -1,6 +1,6 @@
 <resources>
     <!-- Android 12+: the system launch screen is the splash's own charcoal, so it hands over without a flash. -->
-    <style name="Theme.BopDop" parent="android:Theme.Material.NoActionBar">
+    <style name="Theme.Laya" parent="android:Theme.Material.NoActionBar">
         <item name="android:windowBackground">@color/ink</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>

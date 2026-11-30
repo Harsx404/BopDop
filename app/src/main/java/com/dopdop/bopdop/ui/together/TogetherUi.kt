@@ -89,7 +89,7 @@ fun Avatar(name: String, size: androidx.compose.ui.unit.Dp, modifier: Modifier =
 }
 
 /**
- * A QR code that looks like part of the app: round dots, soft rounded finder eyes and the BopDop
+ * A QR code that looks like part of the app: round dots, soft rounded finder eyes and the Laya
  * mark in the middle. The eyes stay dark (scanners look for dark centres), and high error
  * correction keeps it scannable with the mark on it.
  */
@@ -120,7 +120,7 @@ fun PrettyQr(text: String, modifier: Modifier = Modifier, ink: Color = Color(0xF
         val markDp = maxWidth * (hole.toFloat() / n) * 0.9f
         Box(Modifier.size(markDp).clip(RoundedCornerShape(markDp * 0.28f)), contentAlignment = Alignment.Center) {
             Image(bg, null, Modifier.fillMaxSize().graphicsLayer { scaleX = 1.5f; scaleY = 1.5f })
-            Image(fg, "BopDop", Modifier.fillMaxSize().graphicsLayer { scaleX = 1.5f; scaleY = 1.5f })
+            Image(fg, "Laya", Modifier.fillMaxSize().graphicsLayer { scaleX = 1.5f; scaleY = 1.5f })
         }
     }
 }

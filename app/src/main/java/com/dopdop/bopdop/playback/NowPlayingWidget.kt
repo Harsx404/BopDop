@@ -88,7 +88,7 @@ internal object WidgetUpdater {
     fun update(context: Context, t: Track?, isPlaying: Boolean, posMs: Long = 0, durMs: Long = 0, next: List<Pair<Int, Track>> = upNext, shuffled: Boolean = shuffle) {
         shuffle = shuffled
         track = t
-        // Kept on disk too, so a widget redrawn after Android has closed BopDop still shows the song.
+        // Kept on disk too, so a widget redrawn after Android has closed Laya still shows the song.
         runCatching {
             context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
                 .putString("track", t?.toJson()?.toString()).putLong("pos", posMs).putLong("dur", durMs).putBoolean("shuffle", shuffled).apply()

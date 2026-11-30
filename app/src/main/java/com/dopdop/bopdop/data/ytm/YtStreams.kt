@@ -63,6 +63,7 @@ object YtStreams {
 
     /** The best audio for [videoId] at or under [maxKbps] (the lowest there is when none fit). */
     fun resolve(videoId: String, maxKbps: Int = Int.MAX_VALUE): ResolvedStream {
+        if (maxKbps >= PREMIUM_KBPS) premiumOpus(videoId)?.let { return it }
         var last = "no playable audio"
         if (System.currentTimeMillis() > directBlockedUntil) {
             val order = CLIENTS.indices.sortedBy { if (it == preferred) -1 else it }
@@ -90,12 +91,82 @@ object YtStreams {
         }
     }
 
+    // --- YouTube Premium's ~256 kbps Opus (itag 774) ---
+
+    private const val PREMIUM_ITAG = 774
+    private const val PREMIUM_KBPS = 256
+    private const val WEB_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/138.0.0.0 Safari/537.36"
+    private const val WEB_REMIX_VERSION = "1.20260707.12.00"
+    /** Until when to stop asking: the account showed no Premium rung (12 h) or its url was refused (30 min). */
+    @Volatile private var premiumOffUntil = 0L
+
+    /**
+     * Premium's Opus rung is only offered to a signed-in Premium account, and only the web client
+     * signs in with cookies, so this asks as YouTube Music's web player: the account's cookies, a
+     * PoToken from [PoTokens], and the signature deciphered by NewPipe's player code. Null (and the
+     * usual clients answer) when signed out, not Premium, or anything along the way fails.
+     */
+    private fun premiumOpus(videoId: String): ResolvedStream? {
+        val auth = com.dopdop.bopdop.data.account.AccountStore.authHeaders()
+        if (auth.isEmpty() || System.currentTimeMillis() < premiumOffUntil) return null
+        return runCatching {
+            check(newPipeReady)
+            val pot = PoTokens.getWebClientPoToken(videoId)
+            val visitor = pot?.visitorData ?: YtMusic.visitorData
+            val client = JSONObject().put("hl", "en").put("gl", YtMusic.gl)
+                .put("clientName", "WEB_REMIX").put("clientVersion", WEB_REMIX_VERSION)
+            visitor?.let { client.put("visitorData", it) }
+            val body = JSONObject().put("videoId", videoId).put("contentCheckOk", true).put("racyCheckOk", true)
+                .put("context", JSONObject().put("client", client))
+                .put("playbackContext", JSONObject().put("contentPlaybackContext", JSONObject()
+                    .put("signatureTimestamp", org.schabi.newpipe.extractor.services.youtube.YoutubeJavaScriptPlayerManager.getSignatureTimestamp(videoId))))
+            pot?.playerRequestPoToken?.let { body.put("serviceIntegrityDimensions", JSONObject().put("poToken", it)) }
+            val req = Request.Builder().url("https://music.youtube.com/youtubei/v1/player?prettyPrint=false")
+                .post(body.toString().toRequestBody("application/json".toMediaTypeOrNull()))
+                .header("User-Agent", WEB_UA).header("Origin", "https://music.youtube.com")
+                .header("X-YouTube-Client-Name", "67").header("X-YouTube-Client-Version", WEB_REMIX_VERSION)
+                .apply { auth.forEach { (k, v) -> header(k, v) }; visitor?.let { header("X-Goog-Visitor-Id", it) } }
+                .build()
+            val p = Http.client.newCall(req).execute().use { res ->
+                if (!res.isSuccessful) throw IOException("HTTP ${res.code}")
+                JSONObject(res.body?.string().orEmpty())
+            }
+            if (p.optJSONObject("playabilityStatus")?.optString("status") != "OK") throw IOException("unplayable")
+            val fmts = p.optJSONObject("streamingData")?.optJSONArray("adaptiveFormats") ?: throw IOException("no formats")
+            val f = (0 until fmts.length()).mapNotNull { fmts.optJSONObject(it) }.firstOrNull { it.optInt("itag") == PREMIUM_ITAG }
+            if (f == null) {
+                // Signed in but not Premium (or not offered here): don't spend a request per song on it.
+                premiumOffUntil = System.currentTimeMillis() + 12 * 3600_000L
+                return null
+            }
+            var url = f.optString("url").ifEmpty {
+                val cipher = f.optString("signatureCipher").split('&').associate {
+                    it.substringBefore('=') to java.net.URLDecoder.decode(it.substringAfter('='), "UTF-8")
+                }
+                val sig = org.schabi.newpipe.extractor.services.youtube.YoutubeJavaScriptPlayerManager.deobfuscateSignature(videoId, cipher["s"] ?: throw IOException("no signature"))
+                "${cipher["url"] ?: throw IOException("no url")}&${cipher["sp"] ?: "signature"}=${java.net.URLEncoder.encode(sig, "UTF-8")}"
+            }
+            url = org.schabi.newpipe.extractor.services.youtube.YoutubeJavaScriptPlayerManager.getUrlWithThrottlingParameterDeobfuscated(videoId, url)
+            pot?.streamingDataPoToken?.let { url += "&pot=" + java.net.URLEncoder.encode(it, "UTF-8") }
+            ResolvedStream(url, WEB_UA, f.optInt("bitrate") / 1000, "Opus", "Premium", expiresAt(url),
+                f.optString("contentLength").toLongOrNull() ?: 0L).also { if (!probe(it)) throw IOException("Premium url refused") }
+        }.onFailure {
+            Log.w(TAG, "Premium Opus failed for $videoId: ${it.message}")
+            premiumOffUntil = System.currentTimeMillis() + 30 * 60_000L
+        }.getOrNull()
+    }
+
+    /** Until when music videos skip the direct clients (they all failed for the last one). */
+    @Volatile private var videoDirectBlockedUntil = 0L
+
     /** A direct-client url died mid-stream: stop trusting direct clients for a while. */
     fun reportDirectFailure() { directBlockedUntil = System.currentTimeMillis() + 20 * 60_000L }
 
     /** Video and its original soundtrack, resolved together so their timestamps match. [cap] is the tallest picture wanted. */
     fun resolveVideo(videoId: String, cap: Int): ResolvedVideo {
-        if (System.currentTimeMillis() > directBlockedUntil) {
+        // When every direct client failed lately (gated on this network), go straight to NewPipe:
+        // trying all three first cost several seconds on every video.
+        if (System.currentTimeMillis() > maxOf(directBlockedUntil, videoDirectBlockedUntil)) {
             for (i in CLIENTS.indices.sortedBy { if (it == preferred) -1 else it }) {
                 try {
                     val c = CLIENTS[i]
@@ -119,6 +190,7 @@ object YtStreams {
                     Log.w(TAG, "${CLIENTS[i].name} video failed for $videoId: ${e.message}")
                 }
             }
+            videoDirectBlockedUntil = System.currentTimeMillis() + 20 * 60_000L
         }
         check(newPipeReady)
         val info = StreamInfo.getInfo(ServiceList.YouTube, "https://www.youtube.com/watch?v=$videoId")

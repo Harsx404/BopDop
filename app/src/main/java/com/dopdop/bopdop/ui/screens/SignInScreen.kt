@@ -117,7 +117,7 @@ fun SignInScreen() {
             )
         }
         Text(
-            "Your password goes straight to Google. BopDop only keeps the YouTube Music session on this phone.",
+            "Your password goes straight to Google. Laya only keeps the YouTube Music session on this phone.",
             style = BopType.Caption, color = Bop.Text3, textAlign = TextAlign.Center,
             modifier = Modifier.fillMaxWidth().padding(horizontal = 28.dp, vertical = 8.dp).windowInsetsPadding(WindowInsets.navigationBars),
         )

@@ -1,3 +1,5 @@
+@file:androidx.annotation.OptIn(markerClass = [androidx.media3.common.util.UnstableApi::class])
+
 package com.dopdop.bopdop.ui.components
 
 import androidx.compose.ui.draw.drawWithContent

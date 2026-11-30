@@ -114,8 +114,8 @@ object MusicRepository {
                 else -> YtMusic.collection(card.kind, card.rawId)
             }
         }
-        // Your own YouTube Music likes change constantly and belong to the account — never cached.
-        if (card.rawId == "LM") load() else CatalogCache.collection(card.id, load)
+        // Your own YouTube Music likes and mixes change constantly and belong to the account: never cached.
+        if (card.rawId == "LM" || card.source == Source.YTM && YtMusic.isMix(card.rawId)) load() else CatalogCache.collection(card.id, load)
     }
 
     suspend fun artist(id: String): ArtistPage = withContext(Dispatchers.IO) {
@@ -138,23 +138,17 @@ object MusicRepository {
     }
 
     /**
-     * "Up next" continuation for a track — feeds autoplay, Start Radio, Daily Mixes and Discover.
-     * [alsoLike] are a few more songs from the same session: their radios are woven in (two from the
-     * main song's for each of theirs), so autoplay follows where the listening has gone without
-     * drifting off. The result is ranked to your taste (see [Recommender] and [Taste]).
+     * "Up next" for a track, the way YouTube Music's own radio plays it: feeds autoplay, Start
+     * Radio, Daily Mixes and Discover. The song's radio comes first, in YouTube's order; [alsoLike]
+     * (a few more songs from the session) only add their radios after it when it runs short. Then
+     * it's cleaned up, not reshuffled (see [Recommender]).
      */
     suspend fun related(t: Track, alsoLike: List<Track> = emptyList()): List<Track> = withContext(Dispatchers.IO) {
-        val extras = alsoLike.filter { a -> a.id != t.id && !com.dopdop.bopdop.data.model.SongVersion.sameSong(a, t) }.take(2)
-        val pools = coroutineScope { (listOf(t) + extras).map { async { radioPool(it) } }.awaitAll() }
-        val main = pools.first()
-        val others = pools.drop(1)
-        val woven = buildList {
-            val m = main.iterator(); val o = others.map { it.iterator() }
-            while (m.hasNext() || o.any { it.hasNext() }) {
-                repeat(2) { if (m.hasNext()) add(m.next()) }
-                o.forEach { if (it.hasNext()) add(it.next()) }
-            }
-        }.filter { c -> extras.none { com.dopdop.bopdop.data.model.SongVersion.sameSong(it, c) } }
+        val main = radioPool(t)
+        val extras = if (main.size >= 30) emptyList()
+            else alsoLike.filter { a -> a.id != t.id && !com.dopdop.bopdop.data.model.SongVersion.sameSong(a, t) }.take(2)
+        val others = coroutineScope { extras.map { async { radioPool(it) } }.awaitAll() }
+        val woven = (main + others.flatten()).filter { c -> extras.none { com.dopdop.bopdop.data.model.SongVersion.sameSong(it, c) } }
         val lib = LibraryStore.state.value
         Recommender.rank(t, woven, lib.liked, lib.history, Taste.from(PlayStats.state.value, lib.liked), LibraryStore::isDisliked)
     }

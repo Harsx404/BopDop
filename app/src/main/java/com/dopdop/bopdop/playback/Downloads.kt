@@ -90,7 +90,11 @@ object Downloads {
                     override fun onDownloadChanged(m: DownloadManager, download: Download, finalException: Exception?) {
                         refresh()
                         if (download.state == Download.STATE_COMPLETED) {
-                            trackOf(download)?.let { t -> scope.launch { keepExtras(ctx.applicationContext, t) } }
+                            trackOf(download)?.let { t -> scope.launch {
+                                keepExtras(ctx.applicationContext, t)
+                                // Also a tagged copy in Music/Laya, for other players and file managers.
+                                if (com.dopdop.bopdop.data.LibraryStore.settings.saveDownloads) SavedDownloads.save(ctx.applicationContext, t)
+                            } }
                         }
                     }
                     override fun onDownloadRemoved(m: DownloadManager, download: Download) {

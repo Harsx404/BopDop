@@ -63,9 +63,18 @@ fun ExploreScreen() {
 
     LargeTitleScaffold(title = "Explore", eyebrow = "Find something new") {
         item(key = "mixes") {
+            // YouTube Music's own mixes for your account (My Supermix, My Mix 1…), from Home, first.
+            val ytMixes = androidx.compose.runtime.remember {
+                MusicRepository.lastHomeNow()?.shelves.orEmpty().flatMap { it.cards }
+                    .filter { it.source == com.dopdop.bopdop.data.model.Source.YTM && com.dopdop.bopdop.data.ytm.YtMusic.isMix(it.rawId) }.distinctBy { it.id }
+            }
             Column {
                 SectionHeader("Your daily mixes")
-                if (mixes.isEmpty()) {
+                if (ytMixes.isNotEmpty()) {
+                    CardRow(ytMixes)
+                    Spacer(Modifier.height(14.dp))
+                }
+                if (mixes.isEmpty() && ytMixes.isEmpty()) {
                     Text("Play a few songs and your mixes show up here, fresh every day.", style = BopType.Body, color = Bop.Text2,
                         modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp))
                 } else {

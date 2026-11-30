@@ -19,6 +19,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.background
 import androidx.compose.ui.graphics.ShaderBrush
 import com.dopdop.bopdop.ui.theme.Bop
 import kotlin.math.cos
@@ -104,6 +105,11 @@ fun LiquidMetalBackground(
     strength: Float = 0.78f,
     animate: Boolean = !LocalReduceMotion.current,
 ) {
+    // AMOLED: no moving metal at all, true black (pixels off on OLED screens, and no shader running).
+    if (com.dopdop.bopdop.ui.theme.Bop.pack?.id == com.dopdop.bopdop.data.ThemePacks.AMOLED_ID) {
+        androidx.compose.foundation.layout.Box(modifier.then(androidx.compose.ui.Modifier.background(Color.Black)))
+        return
+    }
     val a by animateColorAsState(palette.pastel, tween(1600), label = "ta")
     val b by animateColorAsState(palette.pastel2, tween(1600), label = "tb")
     val time = rememberTime(animate)

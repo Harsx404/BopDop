@@ -1,0 +1,25 @@
+{
+  "id": "spooky-night",
+  "name": "Spooky Night",
+  "author": "BopDop",
+  "version": 1,
+  "pixel": true,
+  "colors": {
+    "dark": {
+      "ink": "#F4E4C1", "text2": "#D2BEDD", "text3": "#BCA6CE", "pearl": "#140E1D", "veil": "#2B2137",
+      "onMedia": "#F4E4C1", "onMedia2": "#E0CFDF", "onMedia3": "#C5AFCF",
+      "accent": "#F7A34F", "like": "#FFA34C", "mediaAccent": "#F7A34F"
+    },
+    "light": {
+      "ink": "#251C2E", "text2": "#67536E", "text3": "#6D586D", "pearl": "#F2E7D1", "veil": "#F1E4D2",
+      "onMedia": "#F4E4C1", "onMedia2": "#E0CFDF", "onMedia3": "#C5AFCF",
+      "accent": "#A7441B", "like": "#FFA34C", "mediaAccent": "#F7A34F"
+    }
+  },
+  "backdrop": { "dark": "backdrop_dark.png", "light": "backdrop_light.png", "pixel": true },
+  "icons": ["icons_a.png", "icons_b.png", "icons_c.png"],
+  "mascot": { "sheet": "mascot.png", "name": "Wisp" },
+  "seekbar": { "style": "WAVE", "played": "#F7A34F", "rest": "#7A9D80B5" },
+  "player": { "horizon": "horizon.png", "ground": "#31223E" },
+  "preview": "backdrop_dark.png"
+}

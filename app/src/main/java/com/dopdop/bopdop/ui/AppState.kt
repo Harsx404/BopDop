@@ -147,11 +147,25 @@ class AppState(val nav: NavHostController, val scope: CoroutineScope) {
 
     /** A scanned code or opened `bopdop://share/…` link. */
     fun openShared(text: String) {
-        Regex("^bopdop://together/([A-Za-z0-9]{4,8})").find(text)?.let { nav.navigate("together?code=${enc(it.groupValues[1])}"); return }
+        // A theme from the website's "Open in Laya" button: download, check and apply it.
+        if (com.dopdop.bopdop.data.ThemePacks.isPackLink(text)) {
+            toast("Installing theme…")
+            scope.launch {
+                com.dopdop.bopdop.data.ThemePacks.installFromLink(text)
+                    .onSuccess { p ->
+                        val style = p.seekStyle?.let { n -> runCatching { com.dopdop.bopdop.data.SeekStyle.valueOf(n) }.getOrNull() }
+                        com.dopdop.bopdop.data.LibraryStore.updateSettings { it.copy(themePack = p.id, seekStyle = style ?: it.seekStyle) }
+                        toast("${p.name} installed and applied")
+                    }
+                    .onFailure { toast(it.message ?: "Couldn't install that theme") }
+            }
+            return
+        }
+        Regex("^(?:laya|bopdop)://together/([A-Za-z0-9]{4,8})").find(text)?.let { nav.navigate("together?code=${enc(it.groupValues[1])}"); return }
         when (val p = ShareCodec.decode(text)) {
             is SharePayload.Playlist -> nav.navigate("import?key=${enc(SeeAllHolder.put("import", p))}")
             is SharePayload.Collection -> open(p.card)
-            null -> toast("That isn’t a BopDop code")
+            null -> toast("That isn’t a Laya code")
         }
     }
 

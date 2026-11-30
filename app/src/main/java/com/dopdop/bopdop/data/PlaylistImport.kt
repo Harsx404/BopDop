@@ -16,13 +16,13 @@ import org.json.JSONObject
 import java.util.Locale
 import kotlin.math.abs
 
-/** A song as another service lists it, before it is matched to something BopDop can play. */
+/** A song as another service lists it, before it is matched to something Laya can play. */
 data class ForeignSong(val title: String, val artist: String, val durationSec: Int)
 
 data class ImportResult(val name: String, val matched: List<Track>, val missed: List<ForeignSong>)
 
 /**
- * Turns a Spotify or YouTube / YouTube Music playlist link into a BopDop playlist.
+ * Turns a Spotify or YouTube / YouTube Music playlist link into a Laya playlist.
  * YouTube playlists load directly; Spotify's public embed page lists the songs, and each
  * one is matched against YouTube Music by title, artist and length.
  */

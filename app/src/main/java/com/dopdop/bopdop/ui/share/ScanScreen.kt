@@ -94,7 +94,7 @@ import kotlinx.coroutines.withContext
 /**
  * In-app code scanner: the camera fills the screen, a frosted surround with a
  * glass viewfinder frames the code, and a sweep line breathes while it looks.
- * Works on 3D BopDop codes (ZXing handles the perspective) and from photos.
+ * Works on 3D Laya codes (ZXing handles the perspective) and from photos.
  */
 @Composable
 fun ScanScreen() {
@@ -111,8 +111,8 @@ fun ScanScreen() {
     fun deliver(text: String) {
         if (handled) return
         // Shared playlists and albums, and Listen Together room codes.
-        val room = Regex("^bopdop://together/[A-Za-z0-9]{4,8}").containsMatchIn(text.trim())
-        if (!room && ShareCodec.decode(text) == null) { app.toast("That isn’t a BopDop code"); return }
+        val room = Regex("^(?:laya|bopdop)://together/[A-Za-z0-9]{4,8}").containsMatchIn(text.trim())
+        if (!room && ShareCodec.decode(text) == null) { app.toast("That isn’t a Laya code"); return }
         handled = true
         app.nav.popBackStack()
         app.openShared(text)
@@ -164,7 +164,7 @@ fun ScanScreen() {
                 Spacer(Modifier.weight(1f))
                 if (granted) Circle(if (torch) Icons.Rounded.FlashlightOn else Icons.Rounded.FlashlightOff, "Torch", active = torch) { torch = !torch }
             }
-            Text("Scan a BopDop code", style = BopType.Title, color = Color.White, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 6.dp))
+            Text("Scan a Laya code", style = BopType.Title, color = Color.White, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 6.dp))
             Text("Flat or 3D — hold it inside the frame", style = BopType.Body, color = Color.White.copy(alpha = 0.7f), textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
             Spacer(Modifier.weight(1f))
             if (!granted) {

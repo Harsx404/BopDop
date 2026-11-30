@@ -17,7 +17,7 @@ import kotlinx.coroutines.sync.withPermit
 data class ImportProgress(val playlist: String, val songsDone: Int, val songsTotal: Int, val listsDone: Int, val listsTotal: Int, val finished: Boolean = false, val summary: String = "")
 
 /**
- * Copies Spotify playlists into BopDop's own library. Each song is matched to the same recording on
+ * Copies Spotify playlists into Laya's own library. Each song is matched to the same recording on
  * YouTube Music (see [SpotifyMatch]); songs with no match are left out and counted. A playlist that
  * already exists here under the same name gets only the songs it doesn't have yet, so importing
  * twice never duplicates anything.

@@ -1,3 +1,5 @@
+@file:androidx.annotation.OptIn(markerClass = [androidx.media3.common.util.UnstableApi::class])
+
 package com.dopdop.bopdop
 
 import kotlinx.coroutines.launch
@@ -14,13 +16,17 @@ import com.dopdop.bopdop.data.LibraryStore
 class BopDopApp : Application(), SingletonImageLoader.Factory {
     override fun onCreate() {
         super.onCreate()
+        // First, so a crash anywhere in starting up is caught too.
+        com.dopdop.bopdop.data.ProblemReport.install(this)
         LibraryStore.init(this)
         com.dopdop.bopdop.data.PlayStats.init(this)
         com.dopdop.bopdop.data.ShortsStore.init(this)
+        com.dopdop.bopdop.data.ThemePacks.init(this)
         com.dopdop.bopdop.data.account.AccountStore.init(this)
         com.dopdop.bopdop.playback.StreamResolver.init(this)
         com.dopdop.bopdop.data.lyrics.LyricOffsets.init(this)
         com.dopdop.bopdop.data.lyrics.LyricsApi.init(this)
+        com.dopdop.bopdop.data.lyrics.LyricsIndex.init(this)
         com.dopdop.bopdop.data.scrobble.ListenBrainz.init(this)
         com.dopdop.bopdop.data.scrobble.ListenBrainz.flush()
         com.dopdop.bopdop.data.scrobble.LastFm.init(this)
@@ -34,7 +40,6 @@ class BopDopApp : Application(), SingletonImageLoader.Factory {
         }
         com.dopdop.bopdop.playback.BitPerfect.init(this)
         com.dopdop.bopdop.playback.QueueStore.init(this)
-        com.dopdop.bopdop.data.ProblemReport.install(this)
         com.dopdop.bopdop.data.addon.DeviceAudio.warm()
         com.dopdop.bopdop.data.scrobble.LastFm.flush()
         com.dopdop.bopdop.playback.Downloads.init(this)

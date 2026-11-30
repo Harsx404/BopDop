@@ -20,7 +20,7 @@ object Backup {
     private const val FORMAT = "bopdop-backup"
     const val VERSION = 1
 
-    fun fileName() = "BopDop-backup-${LocalDate.now()}.json"
+    fun fileName() = "Laya-backup-${LocalDate.now()}.json"
 
     fun build(now: Long = System.currentTimeMillis()): JSONObject {
         val library = LibraryStore.toJson()
@@ -35,7 +35,7 @@ object Backup {
             .put("lyricOffsets", JSONObject().also { o -> LyricOffsets.all().forEach { (k, v) -> o.put(k, v) } })
     }
 
-    /** Null when the file isn't a BopDop backup (or is from a newer app). */
+    /** Null when the file isn't a Laya backup (or is from a newer app). */
     fun parse(text: String): JSONObject? = runCatching { JSONObject(text) }.getOrNull()
         ?.takeIf { it.optString("format") == FORMAT && it.optInt("version") in 1..VERSION && it.optJSONObject("library") != null }
 

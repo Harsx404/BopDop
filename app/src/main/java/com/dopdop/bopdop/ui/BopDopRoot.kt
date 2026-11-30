@@ -173,8 +173,8 @@ fun BopDopRoot(openPlayer: StateFlow<Int>, sharedLink: kotlinx.coroutines.flow.M
     // The font and text size picked in Settings › Appearance. The size scales every sp in the app
     // on top of the phone's own font-size setting, hard-coded sizes included.
     val fontCtx = androidx.compose.ui.platform.LocalContext.current
-    remember(lib.settings.font, lib.settings.customFont) {
-        com.dopdop.bopdop.ui.theme.BopType.family = lib.settings.font.family(com.dopdop.bopdop.data.CustomFont.file(fontCtx, lib.settings.customFont))
+    com.dopdop.bopdop.ui.theme.BopType.family = remember(lib.settings.font, lib.settings.customFont) {
+        lib.settings.font.family(com.dopdop.bopdop.data.CustomFont.file(fontCtx, lib.settings.customFont))
     }
     val density = androidx.compose.ui.platform.LocalDensity.current
     val scaled = remember(density, lib.settings.textSize) {
@@ -198,6 +198,7 @@ fun BopDopRoot(openPlayer: StateFlow<Int>, sharedLink: kotlinx.coroutines.flow.M
             Box(Modifier.fillMaxSize().hazeSource(haze)) {
                 if (Bop.halloween) com.dopdop.bopdop.ui.festive.HalloweenBackground(Modifier.fillMaxSize())
                 else if (Bop.diwali) com.dopdop.bopdop.ui.festive.DiwaliBackground(Modifier.fillMaxSize())
+                else if (Bop.pack?.backdropFile(Bop.dark) != null) com.dopdop.bopdop.ui.festive.PackBackground(Bop.pack!!, Modifier.fillMaxSize())
                 else LiquidMetalBackground(palette, Modifier.fillMaxSize())
                 // How far the (empty) tabs page in the navigation stack has slid, in px; TabsHost turns
                 // it into the tabs' fade, so they follow every page change, a back swipe included.
@@ -218,11 +219,11 @@ fun BopDopRoot(openPlayer: StateFlow<Int>, sharedLink: kotlinx.coroutines.flow.M
             val route = app.nav.currentBackStackEntryAsState().value?.destination?.route
             com.dopdop.bopdop.ui.together.TogetherOverlay(app, onRoomScreen = route == Routes.TOGETHER && app.player.targetValue < 0.5f)
             ToastHost(app)
-            // The launch screen, over everything, once per start of the app.
-            FirstBeatSplash()
+            if (!lib.settings.onboarded) com.dopdop.bopdop.ui.screens.Onboarding()
         }
     }
 
+    LaunchedEffect(Unit) { PlayerConnection.notices.collect { app.toast(it) } }
     // A quiet look for a newer release, once the app has settled.
     LaunchedEffect(Unit) { kotlinx.coroutines.delay(4_000); com.dopdop.bopdop.data.Updates.check() }
     // Back in the app: look for updates again (at most every 6 hours), and finish an update that
@@ -231,7 +232,7 @@ fun BopDopRoot(openPlayer: StateFlow<Int>, sharedLink: kotlinx.coroutines.flow.M
     val ctx = androidx.compose.ui.platform.LocalContext.current
     androidx.compose.runtime.DisposableEffect(lifecycle) {
         val obs = androidx.lifecycle.LifecycleEventObserver { _, e ->
-            // The updater may only open Android's install screen while BopDop is showing.
+            // The updater may only open Android's install screen while Laya is showing.
             if (e == androidx.lifecycle.Lifecycle.Event.ON_START) com.dopdop.bopdop.data.UpdateInstaller.visible = true
             if (e == androidx.lifecycle.Lifecycle.Event.ON_STOP) com.dopdop.bopdop.data.UpdateInstaller.visible = false
             if (e == androidx.lifecycle.Lifecycle.Event.ON_RESUME) app.scope.launch {

@@ -1,5 +1,9 @@
+@file:androidx.annotation.OptIn(markerClass = [androidx.media3.common.util.UnstableApi::class])
+
 package com.dopdop.bopdop.ui.player
 
+import androidx.compose.material.icons.rounded.FastForward
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Insights
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Search
@@ -236,10 +240,19 @@ private fun ColumnScope.TrackOptions(app: AppState, t: Track, playlistId: String
     Header({ Artwork(t.artwork, Modifier.size(56.dp), corner = 10.dp, size = 226) }, t.title, listOf(t.artist, t.album).filter { it.isNotBlank() }.distinct().joinToString(" · "))
     Column(Modifier.verticalScroll(rememberScrollState())) {
         // The player's own controls (sleep, speed, cast, stats) lead when this is the song playing.
-        if (PlayerConnection.current.value?.id == t.id) {
+        if (PlayerConnection.current.collectAsState().value?.id == t.id) {
             val sleepAt by PlayerConnection.sleepAt.collectAsState()
             Action(Icons.Rounded.Bedtime, sleepLabel(sleepAt)?.let { "Sleep timer · ${it.removePrefix("Sleep ")}" } ?: "Sleep timer") { app.sheet = Sheet.SleepTimer }
             Action(Icons.Rounded.Speed, "Playback speed · ${if (lib.settings.lofi) "Lo-fi mix" else speedLabel(lib.settings.playbackSpeed)}") { app.sheet = Sheet.PlaybackSpeed }
+            // Best parts only: every song plays from its best part for a set time, then the next one starts.
+            Action(Icons.Rounded.AutoAwesome, if (lib.settings.bestParts) "Best parts only · On, ${lib.settings.bestPartSec} s each" else "Best parts only") {
+                val on = !lib.settings.bestParts
+                LibraryStore.updateSettings { it.copy(bestParts = on) }
+                app.toast(if (on) "Best parts only: each song plays its best ${lib.settings.bestPartSec} seconds" else "Full songs again")
+                if (on) PlayerConnection.jumpToBestPart(t)
+                close()
+            }
+            Action(Icons.Rounded.FastForward, "Jump to the best part") { PlayerConnection.jumpToBestPart(t); close() }
             Action(Icons.Rounded.Cast, "Cast to a device") { close(); com.dopdop.bopdop.playback.CastPicker.show(ctx) }
             Action(Icons.Rounded.Insights, "Stats for nerds") { app.sheet = Sheet.AudioPipeline }
             Action(Icons.Rounded.Search, "Find other lyrics") { app.sheet = Sheet.LyricsSearch(t) }
@@ -480,7 +493,7 @@ private fun ColumnScope.ScrobblingSheet(app: AppState) {
 }
 
 /**
- * Last.fm / Libre.fm: allow BopDop on the site in the browser, come back, tap Done. With no API
+ * Last.fm / Libre.fm: allow Laya on the site in the browser, come back, tap Done. With no API
  * key in this build, paste your own (last.fm/api/account/create) under "Use your own API key".
  */
 @Composable
@@ -529,7 +542,7 @@ private fun ColumnScope.LastFmSheet(app: AppState) {
         Text("Use your own API key", style = BopType.Caption, color = Bop.Text3, modifier = Modifier.padding(horizontal = 22.dp, vertical = 6.dp).bounceClick { ownKey = true })
     }
     Text(
-        if (token == null) "You'll allow BopDop on $site in your browser, then come back here."
+        if (token == null) "You'll allow Laya on $site in your browser, then come back here."
         else "Allowed it on $site? Tap Done.",
         style = BopType.Caption, color = Bop.Text2, modifier = Modifier.padding(horizontal = 22.dp, vertical = 6.dp),
     )
@@ -550,7 +563,7 @@ private fun ColumnScope.LastFmSheet(app: AppState) {
                             ctx.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                         } else {
                             val sess = fm.finishAuth(t)
-                            if (sess == null) error = "$site hasn't confirmed yet. Allow BopDop there, then tap Done."
+                            if (sess == null) error = "$site hasn't confirmed yet. Allow Laya there, then tap Done."
                             else {
                                 LibraryStore.updateSettings { it.copy(lastFmSession = sess.first, lastFmUser = sess.second) }
                                 fm.flush()
@@ -600,7 +613,30 @@ private fun ColumnScope.LyricsSearchSheet(app: AppState, t: Track) {
     if (api.hasPick(t)) Text("Automatic (undo your pick)", style = BopType.BodyStrong, color = Bop.Accent,
         modifier = Modifier.padding(horizontal = 22.dp, vertical = 6.dp).bounceClick { api.choose(t, null); app.toast("Lyrics back to automatic"); app.sheet = null })
     val list = hits
+    // Every lyrics source's version for this song, best timing first: pick one with a tap.
+    val sources by androidx.compose.runtime.produceState<List<com.dopdop.bopdop.data.lyrics.LyricsApi.SourceLyrics>?>(null, t.id) { value = runCatching { api.options(t) }.getOrDefault(emptyList()) }
     Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()).padding(bottom = 8.dp)) {
+        Text("By source", style = BopType.Micro, color = Bop.Text3, modifier = Modifier.padding(horizontal = 22.dp, vertical = 6.dp))
+        val src = sources
+        if (src == null) Text("Asking every lyrics source…", style = BopType.Caption, color = Bop.Text2, modifier = Modifier.padding(horizontal = 22.dp, vertical = 6.dp))
+        else if (src.isEmpty()) Text("No source has this song.", style = BopType.Caption, color = Bop.Text2, modifier = Modifier.padding(horizontal = 22.dp, vertical = 6.dp))
+        src.orEmpty().forEach { o ->
+            Row(
+                Modifier.fillMaxWidth().bounceClick(0.98f) { api.choose(t, o.lyrics); app.toast("Using ${o.source} lyrics for this song"); app.sheet = null }
+                    .padding(horizontal = 22.dp, vertical = 9.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(o.source, style = BopType.BodyStrong, color = Bop.Text)
+                    Text(o.lyrics.synced.firstOrNull { it.text.isNotBlank() }?.text ?: o.lyrics.plain?.lineSequence()?.firstOrNull { it.isNotBlank() }.orEmpty(),
+                        style = BopType.Caption, color = Bop.Text3, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                Spacer(Modifier.width(10.dp))
+                Text(when { o.lyrics.isWordSynced -> "Word by word"; o.lyrics.isSynced -> "Synced"; else -> "Text only" },
+                    style = BopType.Caption, color = if (o.lyrics.isSynced) Bop.Text else Bop.Text3)
+            }
+        }
+        Text("Search LRCLIB", style = BopType.Micro, color = Bop.Text3, modifier = Modifier.padding(start = 22.dp, end = 22.dp, top = 12.dp, bottom = 6.dp))
         if (list != null && list.isEmpty() && !busy) Text("Nothing found. Try fewer words, or the song's original title.", style = BopType.Body, color = Bop.Text2,
             modifier = Modifier.padding(horizontal = 22.dp, vertical = 12.dp))
         list.orEmpty().take(30).forEach { h ->
@@ -635,7 +671,7 @@ private fun ColumnScope.ReportProblemSheet(app: AppState) {
     var busy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     Text("Report a problem", style = BopType.Title, color = Bop.Text, modifier = Modifier.padding(horizontal = 22.dp, vertical = 8.dp))
-    Text("Say what went wrong and when. BopDop adds its own recent log, the last crash and your phone model; no passwords or sign-ins. You choose where to send it.",
+    Text("Say what went wrong and when. Laya adds its own recent log, the last crash and your phone model; no passwords or sign-ins. You choose where to send it.",
         style = BopType.Caption, color = Bop.Text2, modifier = Modifier.padding(horizontal = 22.dp))
     Box(Modifier.padding(horizontal = 18.dp, vertical = 10.dp).fillMaxWidth().heightIn(min = 96.dp).glassLite(RoundedCornerShape(16.dp), alpha = 0.6f).padding(14.dp)) {
         if (note.isEmpty()) Text("e.g. the cover didn't load after the song changed", style = BopType.Body, color = Bop.Text3)

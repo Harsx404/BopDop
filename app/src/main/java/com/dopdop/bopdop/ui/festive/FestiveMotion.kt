@@ -21,7 +21,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.dopdop.bopdop.ui.LocalTabActive
 import com.dopdop.bopdop.ui.glass.LocalReduceMotion
 
-/** Respect both BopDop's preference and Android's Remove animations setting. */
+/** Respect both Laya's preference and Android's Remove animations setting. */
 @Composable
 fun rememberReducedMotion(preference: Boolean): Boolean {
     val resolver = LocalContext.current.contentResolver

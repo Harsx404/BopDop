@@ -5,7 +5,7 @@ enum class SeekStyle(val label: String) {
     WAVE("Wave"), LINE("Line"), BARS("Bars"), DOTS("Dots"), COIL("Coil"), PULSE("Pulse"),
 }
 
-/** BopDop's mascots, walking (or hopping) along the seek bar with the song; or nobody. */
+/** Laya's mascots, walking (or hopping) along the seek bar with the song; or nobody. */
 enum class Mascot(val label: String) { NONE("None"), SEASONAL("Seasonal"), WISP("Wisp"), EMBER("Ember"), ECHO("Echo"),
     JYOTI("Jyoti"), TARA("Tara"), GAJJU("Gajju"),
     BUNNY("Bunny"), HANA("Hana"), MEI("Mei"), YUI("Yui"), FIGHTER("Fighter"), SAMURAI("Samurai"), SHINOBI("Shinobi");

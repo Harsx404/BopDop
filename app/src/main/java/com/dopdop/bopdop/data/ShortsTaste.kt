@@ -155,7 +155,12 @@ data class ShortsHistoryState(
  * viewer's attention come up more. Women content is prioritized and boosted in suggestions and
  * discovery.
  */
-class ShortsTaste(private val history: ShortsHistoryState, private val now: Long = System.currentTimeMillis()) {
+class ShortsTaste(
+    private val history: ShortsHistoryState,
+    private val now: Long = System.currentTimeMillis(),
+    /** Artists you listen to (lower case): a Short naming one ranks a little higher. */
+    private val artists: Set<String> = emptySet(),
+) {
     val tagWeights: Map<String, Double> by lazy {
         val scores = HashMap<String, Double>()
         val evidence = HashMap<String, Double>()
@@ -166,7 +171,9 @@ class ShortsTaste(private val history: ShortsHistoryState, private val now: Long
         evidence["girls"] = 1.0
 
         history.watches.takeLast(MAX_WATCHES).forEach { e ->
-            val decay = exp(-((now - e.at).coerceAtLeast(0).toDouble()) / HALF_LIFE_MS)
+            val age = (now - e.at).coerceAtLeast(0)
+            // What you're into right now counts double: the last half hour of this sitting.
+            val decay = exp(-age.toDouble() / HALF_LIFE_MS) * (if (age < SESSION_MS) 2.0 else 1.0)
             val signal = e.signal() * decay
             val tags = usable(e.tags)
             tags.forEach { tag ->
@@ -215,8 +222,10 @@ class ShortsTaste(private val history: ShortsHistoryState, private val now: Long
         val seen = if (last != null && now - last.at < DAY) if (last.quickSkip) 6.0 else 3.0 else 0.0
         val dismissed = if (tags.any { it in dismissedTags }) 2.5 else 0.0
         val womenBoost = if (tags.any { it in WOMEN_TAGS }) WOMEN_SUGGESTION_BOOST else 0.0
+        val title = clip.title.lowercase(Locale.ROOT)
+        val artist = if (artists.any { it.length >= 4 && title.contains(it) }) ARTIST_BOOST else 0.0
         // Popularity breaks close ties; a billion views cannot overpower learned preferences.
-        return affinity + womenBoost + ln(1 + clip.viewCount.coerceAtLeast(0).toDouble()).coerceAtMost(22.0) * .015 - seen - dismissed
+        return affinity + womenBoost + artist + ln(1 + clip.viewCount.coerceAtLeast(0).toDouble()).coerceAtMost(22.0) * .015 - seen - dismissed
     }
 
     fun rank(clips: List<ShortClip>, random: Random): List<ShortClip> = clips.distinctBy { it.id }
@@ -281,6 +290,19 @@ class ShortsTaste(private val history: ShortsHistoryState, private val now: Long
 
     companion object {
         const val MAX_WATCHES = 5_000
+        private const val SESSION_MS = 30 * 60_000L
+        private const val ARTIST_BOOST = .8
+
+        @Volatile private var artistCache: Pair<Long, Set<String>>? = null
+        /** Your 40 most listened and liked artists, lower case; worked out at most once a minute. */
+        fun libraryArtists(): Set<String> {
+            artistCache?.takeIf { System.currentTimeMillis() - it.first < 60_000 }?.let { return it.second }
+            val lib = LibraryStore.state.value
+            val names = (lib.liked + lib.history).flatMap { t -> t.artist.split(",", "&").map { it.trim().lowercase(Locale.ROOT) } }
+                .filter { it.length >= 4 }.groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.take(40).map { it.key }.toSet()
+            artistCache = System.currentTimeMillis() to names
+            return names
+        }
         private const val DAY = 86_400_000L
         private const val HALF_LIFE_MS = 14.0 * 86_400_000 / .69314718056
         const val BASE_WOMEN_AFFINITY = 2.0

@@ -1,7 +1,13 @@
+@file:androidx.annotation.OptIn(markerClass = [androidx.media3.common.util.UnstableApi::class])
+
 package com.dopdop.bopdop.ui.screens
 
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material.icons.rounded.FastForward
+import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.FileOpen
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.VideoLibrary
 import androidx.compose.material.icons.rounded.History
@@ -130,7 +136,7 @@ private class SettingsSection(val id: String, val title: String, val icon: Image
 private val SECTIONS = listOf(
     SettingsSection("sound", "Sound", Icons.Rounded.Headphones, "Quality, Automix, equalizer, speed", listOf("Sound")),
     SettingsSection("lyrics", "Lyrics & video", Icons.Rounded.Lyrics, "Full screen lyrics, lock screen, video quality", listOf("Lyrics", "Music video")),
-    SettingsSection("look", "Appearance", Icons.Rounded.WaterDrop, "Theme, font, glass, seek bar, festive", listOf("Look & feel", "Festive", "Island")),
+    SettingsSection("look", "Appearance", Icons.Rounded.WaterDrop, "Themes, font, glass, seek bar, festive", listOf("Themes", "Look & feel", "Festive", "Island")),
     SettingsSection("library", "Library & storage", Icons.Rounded.Storage, "Songs on this phone, offline cache, backup", listOf("Local music", "Storage", "Backup")),
     SettingsSection("sources", "Sources & Home", Icons.Rounded.HighQuality, "Lossless add-ons, Atmos, Home feed languages", listOf("Sources & lossless", "Home feed")),
     SettingsSection("connected", "Connected", Icons.Rounded.Groups, "Last.fm, ListenBrainz, Listen Together", listOf("Scrobbling", "With friends")),
@@ -314,6 +320,24 @@ fun SettingsScreen(section: String? = null) {
         if (show("Music video")) item(key = "group:Music video") {
             CompositionLocalProvider(LocalQuery provides query, LocalTotal provides total) {
                 Group("Music video") {
+                    ToggleRow(Icons.Rounded.FastForward, "Skip in videos (SponsorBlock)", "In Video mode, skips the parts the SponsorBlock community marked, like the talking before a music video starts. Songs, Hi-Res and FLAC have nothing to skip.", s.skipInVideos, keywords = "sponsorblock skip sponsor intro outro non music") {
+                        LibraryStore.updateSettings { it.copy(skipInVideos = !it.skipInVideos) }
+                    }
+                    if (s.skipInVideos) {
+                        val kinds = s.skipKinds.ifEmpty { com.dopdop.bopdop.playback.SponsorBlock.DEFAULTS }
+                        FlowRow(Modifier.padding(start = 56.dp, end = 16.dp, bottom = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            com.dopdop.bopdop.playback.SponsorBlock.KINDS.forEach { (id, label, _) ->
+                                val on = id in kinds
+                                Text(label, style = BopType.Caption, color = if (on) Bop.OnInk else Bop.Text,
+                                    modifier = Modifier.bounceClick {
+                                        LibraryStore.updateSettings { st -> st.copy(skipKinds = if (on) kinds - id else kinds + id) }
+                                    }.clip(RoundedCornerShape(50)).background(if (on) Bop.Ink else Bop.Veil.copy(alpha = 0.55f)).padding(horizontal = 12.dp, vertical = 7.dp))
+                            }
+                        }
+                    }
+                    RowHead(Icons.Rounded.AutoAwesome, "Best parts only", "Each song plays from its best part (its chorus, or where people replay most), then the next one starts. Turn it on from the player's ⋯ menu.", keywords = "best part highlight chorus naux preview") {
+                        ChipRow(listOf(30, 45, 60), s.bestPartSec, { "$it s" }) { v -> LibraryStore.updateSettings { it.copy(bestPartSec = v) } }
+                    }
                     ToggleRow(Icons.Rounded.VideoLibrary, "Shorts with this song", "Start with this song, then discover Shorts based on what you watch and like. Preferences and liked Shorts stay on this device.", s.shortsOnSong, keywords = "shorts reels clips youtube videos song recommendation tags likes") {
                         LibraryStore.updateSettings { it.copy(shortsOnSong = !it.shortsOnSong) }
                     }
@@ -346,7 +370,7 @@ fun SettingsScreen(section: String? = null) {
                     RowHead(Icons.Rounded.DarkMode, "Theme", "Auto follows your phone's light or dark setting.", keywords = "dark light mode night") {
                         ChipRow(com.dopdop.bopdop.data.ThemeMode.entries, s.themeMode, { it.label }) { m -> LibraryStore.updateSettings { it.copy(themeMode = m) } }
                     }
-                    RowHead(Icons.Rounded.TextFields, "Font", "Used for all text in BopDop. Each choice is shown in its own font; Import adds a .ttf or .otf file of your own.", keywords = "typeface font family text style") {
+                    RowHead(Icons.Rounded.TextFields, "Font", "Used for all text in Laya. Each choice is shown in its own font; Import adds a .ttf or .otf file of your own.", keywords = "typeface font family text style") {
                         FontChips(s) { f -> LibraryStore.updateSettings { it.copy(font = f) } }
                     }
                     RowHead(Icons.Rounded.FormatSize, "Text size", "On top of your phone's own font size.", keywords = "font size bigger smaller larger text scale accessibility") {
@@ -381,6 +405,11 @@ fun SettingsScreen(section: String? = null) {
                 }
             }
         }
+        if (show("Themes")) item(key = "group:Themes") {
+            CompositionLocalProvider(LocalQuery provides query, LocalTotal provides total) {
+                Group("Themes") { ThemePackRows(s) }
+            }
+        }
         if (show("Festive")) item(key = "group:Festive") {
             CompositionLocalProvider(LocalQuery provides query, LocalTotal provides total) {
                 Group("Festive") {
@@ -389,7 +418,10 @@ fun SettingsScreen(section: String? = null) {
                         val end = com.dopdop.bopdop.data.Festivals.window(f, festive.today.year)?.endInclusive
                         "${f.label} is on" + (end?.let { " until " + it.format(java.time.format.DateTimeFormatter.ofPattern("MMM d")) } ?: "") + ". "
                     }.orEmpty()
-                    RowHead(Icons.Rounded.Celebration, "Festive themes", now + "Themes arrive 5 days before a festival and leave when it ends; festivals that are over for the year drop off the list.") {
+                    // Reduce motion (ours or Android's) holds every festive scene still, so say so here.
+                    val still = if (com.dopdop.bopdop.ui.glass.LocalReduceMotion.current && festive.festival != null)
+                        " Its scenes stand still while Reduce motion is on." else ""
+                    RowHead(Icons.Rounded.Celebration, "Festive themes", now + "Themes arrive 5 days before a festival and leave when it ends; festivals that are over for the year drop off the list." + still) {
                         ChipRow(com.dopdop.bopdop.data.FestiveLevel.entries, s.festiveLevel, { it.label }) { l ->
                             LibraryStore.updateSettings { it.copy(festiveLevel = l) }
                         }
@@ -416,7 +448,7 @@ fun SettingsScreen(section: String? = null) {
                 }
             }
         }
-        // The phone's own island; BopDop's custom island lives under Experimental.
+        // The phone's own island; Laya's custom island lives under Experimental.
         if (android.os.Build.VERSION.SDK_INT >= 36 && show("Island")) item(key = "group:Island") {
             CompositionLocalProvider(LocalQuery provides query, LocalTotal provides total) {
                 Group("Island") {
@@ -460,6 +492,9 @@ fun SettingsScreen(section: String? = null) {
         if (show("Storage")) item(key = "group:Storage") {
             CompositionLocalProvider(LocalQuery provides query, LocalTotal provides total) {
                 Group("Storage") {
+                    ToggleRow(Icons.Rounded.Save, "Save downloads to Music", "A tagged copy of each download (title, artist, cover, lyrics) goes to Music/Laya, so other players and file managers see it.", s.saveDownloads, keywords = "export tag metadata music folder files download") {
+                        LibraryStore.updateSettings { it.copy(saveDownloads = !it.saveDownloads) }
+                    }
                     RowHead(Icons.Rounded.DownloadForOffline, "Offline cache", "Songs you play are kept so replays are instant and data-free. Applies on next launch. Remove one from its ⋯ menu.", keywords = "storage clear space data unlimited keep remove") {
                         Row(Modifier.padding(start = 56.dp, end = 16.dp, bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             listOf(512, 1024, 2048, 4096, 0).forEach { mb ->
@@ -518,7 +553,7 @@ fun SettingsScreen(section: String? = null) {
         if (show("Help")) item(key = "group:Help") {
             CompositionLocalProvider(LocalQuery provides query, LocalTotal provides total) {
                 Group("Help") {
-                    NavRow(Icons.Rounded.BugReport, "Report a problem", "Send what went wrong with BopDop's recent log, so it can be fixed.", keywords = "bug crash feedback log help support") {
+                    NavRow(Icons.Rounded.BugReport, "Report a problem", "Send what went wrong with Laya's recent log, so it can be fixed.", keywords = "bug crash feedback log help support") {
                         app.sheet = Sheet.ReportProblem
                     }
                 }
@@ -529,7 +564,7 @@ fun SettingsScreen(section: String? = null) {
                 Group("Experimental") {
                     VocalIsolationRow(s); LofiRows(s)
                     if (android.os.Build.VERSION.SDK_INT >= 30) {
-                        ToggleRow(Icons.Rounded.Contactless, "Custom island over other apps", "BopDop's own Dynamic Island around the camera while you use other apps. Asks to display over other apps.", s.islandOverlay) {
+                        ToggleRow(Icons.Rounded.Contactless, "Custom island over other apps", "Laya's own Dynamic Island around the camera while you use other apps. Asks to display over other apps.", s.islandOverlay) {
                             val turnOn = !s.islandOverlay
                             if (turnOn && !android.provider.Settings.canDrawOverlays(ctx)) {
                                 runCatching {
@@ -559,7 +594,7 @@ fun SettingsScreen(section: String? = null) {
             }
             if (query.isBlank() && page == null) {
                 Column(Modifier.fillMaxWidth().padding(28.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("BopDop", style = BopType.Title, color = Bop.Text)
+                    Text("Laya", style = BopType.Title, color = Bop.Text)
                     Text("v${BuildConfig.VERSION_NAME} · DopDop music engine", style = BopType.Caption, color = Bop.Text3)
                     // Updates: what's newer on GitHub, or a check on demand.
                     val update by com.dopdop.bopdop.data.Updates.available.collectAsState()
@@ -849,7 +884,7 @@ private fun FontChips(s: com.dopdop.bopdop.data.Settings, onPick: (com.dopdop.bo
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) app.scope.launch {
             val got = com.dopdop.bopdop.data.CustomFont.import(ctx, uri)
-            if (got == null) app.toast("That file isn't a font BopDop can use")
+            if (got == null) app.toast("That file isn't a font Laya can use")
             else {
                 LibraryStore.updateSettings { it.copy(font = com.dopdop.bopdop.data.AppFont.CUSTOM, customFont = got.first, customFontName = got.second) }
                 app.toast("Using ${got.second}")
@@ -912,7 +947,7 @@ private fun BackupRows() {
     val open = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) app.scope.launch {
             val o = runCatching { com.dopdop.bopdop.data.Backup.read(ctx, uri) }.getOrNull()
-            if (o == null) app.toast("That isn't a BopDop backup") else pending = o
+            if (o == null) app.toast("That isn't a Laya backup") else pending = o
         }
     }
     NavRow(Icons.Rounded.Save, "Back up to a file", "Liked songs, playlists, saved albums, history, plays, settings and lyric timings.", keywords = "export backup save transfer phone") {
@@ -968,7 +1003,7 @@ private fun AddonRows() {
     Searchable("Add-ons", "add-on server url manifest", "addon source") {
         Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 14.dp)) {
             Text("Add an add-on", style = BopType.BodyStrong, color = Bop.Text, modifier = Modifier.padding(start = 40.dp, top = 6.dp))
-            Text("Paste an add-on's URL. BopDop includes none; use only sources you have the right to play.", style = BopType.Caption, color = Bop.Text2, modifier = Modifier.padding(start = 40.dp, bottom = 8.dp))
+            Text("Paste an add-on's URL. Laya includes none; use only sources you have the right to play.", style = BopType.Caption, color = Bop.Text2, modifier = Modifier.padding(start = 40.dp, bottom = 8.dp))
             Row(Modifier.padding(start = 40.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.weight(1f).height(44.dp).clip(RoundedCornerShape(14.dp)).background(Bop.Veil.copy(alpha = 0.55f)).padding(horizontal = 12.dp), contentAlignment = Alignment.CenterStart) {
                     if (url.isEmpty()) Text("https://…", style = BopType.Body, color = Bop.Text3)
@@ -1095,7 +1130,7 @@ private fun SourcesList(s: com.dopdop.bopdop.data.Settings, names: Map<String, S
 
 /** Home-screen icon: each look, previewed as it'll appear; the row scrolls sideways when they don't all fit. */
 @Composable
-private fun AppIconRow() = Searchable("App icon", "Classic, orange glass, light glass or a festival look", "launcher home screen logo dark halloween diwali") {
+private fun AppIconRow() = Searchable("App icon", "Cotton candy, candy night, candy light or a festival look", "launcher home screen logo dark halloween diwali") {
     val ctx = LocalContext.current
     var current by remember { mutableStateOf<com.dopdop.bopdop.AppIcon?>(null) }
     LaunchedEffect(Unit) { current = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { com.dopdop.bopdop.AppIcon.chosen(ctx) } }
@@ -1106,7 +1141,7 @@ private fun AppIconRow() = Searchable("App icon", "Classic, orange glass, light 
             Spacer(Modifier.width(14.dp))
             Column {
                 Text("App icon", style = BopType.BodyStrong, color = Bop.Text)
-                Text("Changes when you leave BopDop; your launcher may take a moment.", style = BopType.Caption, color = Bop.Text2)
+                Text("Changes when you leave Laya; your launcher may take a moment.", style = BopType.Caption, color = Bop.Text2)
             }
         }
         Row(Modifier.fillMaxWidth().padding(top = 12.dp).horizontalScroll(rememberScrollState()).padding(start = 56.dp, end = 4.dp),
@@ -1116,7 +1151,7 @@ private fun AppIconRow() = Searchable("App icon", "Classic, orange glass, light 
                 Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.bounceClick {
                     if (!on) {
                         com.dopdop.bopdop.AppIcon.choose(ctx, icon); current = icon
-                        app.toast("${icon.label} icon: it changes when you leave BopDop")
+                        app.toast("${icon.label} icon: it changes when you leave Laya")
                     }
                 }) {
                     Box(
@@ -1147,4 +1182,95 @@ private fun NavRow(icon: ImageVector, title: String, sub: String, keywords: Stri
         }
         Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = Bop.Text3, modifier = Modifier.size(22.dp))
     }
+}
+
+/**
+ * Theme packs from the Laya store: the installed ones to apply (or Laya's own look, with the
+ * festivals), import from a file, and remove. Buying and downloading happen on the website; its
+ * "Open in Laya" links install straight here.
+ */
+@Composable
+private fun ThemePackRows(s: com.dopdop.bopdop.data.Settings) {
+    val app = LocalApp.current
+    val ctx = LocalContext.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val packs by com.dopdop.bopdop.data.ThemePacks.packs.collectAsState()
+    val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) scope.launch {
+            com.dopdop.bopdop.data.ThemePacks.installFromFile(ctx, uri)
+                .onSuccess { p -> applyPack(p); app.toast("${p.name} installed and applied") }
+                .onFailure { app.toast(it.message ?: "Couldn't install that theme") }
+        }
+    }
+    RowHead(androidx.compose.material.icons.Icons.Rounded.Palette, "Themes", "Colours, backdrops, icons, mascots and seek bars from the Laya store. Get them on bopdop.online.",
+        keywords = "theme store pack skin mascot seek bar download buy") {
+        androidx.compose.foundation.lazy.LazyRow(
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 56.dp, end = 16.dp, bottom = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            // Laya's own look, plain; or the festivals' looks as they come round (Settings › Festive); or a pack.
+            val festivalsOn = s.festiveLevel != com.dopdop.bopdop.data.FestiveLevel.OFF
+            item(key = "default") {
+                PackTile(null, s.themePack.isEmpty() && !festivalsOn) {
+                    LibraryStore.updateSettings { it.copy(themePack = "", festiveLevel = com.dopdop.bopdop.data.FestiveLevel.OFF) }
+                }
+            }
+            item(key = "festivals") {
+                PackTile(null, s.themePack.isEmpty() && festivalsOn, festivals = true) {
+                    LibraryStore.updateSettings { it.copy(themePack = "", festiveLevel = com.dopdop.bopdop.data.FestiveLevel.FULL) }
+                }
+            }
+            items(packs.size, key = { packs[it].id }) { i ->
+                val p = packs[i]
+                PackTile(p, s.themePack == p.id,
+                    onRemove = if (com.dopdop.bopdop.data.ThemePacks.isBuiltIn(p.id)) null else ({ com.dopdop.bopdop.data.ThemePacks.remove(p.id); app.toast("${p.name} removed") })) { applyPack(p) }
+            }
+        }
+        Row(Modifier.padding(start = 56.dp, end = 16.dp, bottom = 14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            com.dopdop.bopdop.ui.components.PillButton("Import theme file", androidx.compose.material.icons.Icons.Rounded.FileOpen, filled = false) {
+                pick.launch(arrayOf("application/zip", "application/octet-stream", "*/*"))
+            }
+        }
+    }
+}
+
+/** Apply [p]: its look now, and its seek bar style, which can still be changed after. */
+private fun applyPack(p: com.dopdop.bopdop.data.ThemePack) {
+    val style = p.seekStyle?.let { n -> runCatching { com.dopdop.bopdop.data.SeekStyle.valueOf(n) }.getOrNull() }
+    LibraryStore.updateSettings { it.copy(themePack = p.id, seekStyle = style ?: it.seekStyle) }
+}
+
+/** A theme's preview card: its backdrop, name and author; long-press to remove. [p] null is Laya's own look. */
+@Composable
+private fun PackTile(p: com.dopdop.bopdop.data.ThemePack?, on: Boolean, onRemove: (() -> Unit)? = null, festivals: Boolean = false, onClick: () -> Unit) {
+    val preview = androidx.compose.runtime.remember(p?.id, p?.version) { p?.previewFile()?.let(com.dopdop.bopdop.data.ThemePack::decode) }
+    var confirm by remember { mutableStateOf(false) }
+    Column(Modifier.width(104.dp).bounceClick(0.95f, onLongClick = onRemove?.let { { confirm = true } }, onClick = onClick)) {
+        Box(Modifier.size(104.dp, 150.dp).clip(RoundedCornerShape(16.dp))
+            .border(if (on) 2.5.dp else 1.dp, if (on) Bop.Accent else Bop.Ink.copy(alpha = 0.12f), RoundedCornerShape(16.dp))) {
+            if (preview != null) androidx.compose.foundation.Image(preview, null, Modifier.fillMaxSize(),
+                contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                filterQuality = if (p?.pixel == true) androidx.compose.ui.graphics.FilterQuality.None else androidx.compose.ui.graphics.FilterQuality.Low)
+            else if (p?.id == com.dopdop.bopdop.data.ThemePacks.AMOLED_ID) Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
+                // True black, with a hint of the glass it puts on it.
+                Box(Modifier.size(64.dp, 22.dp).clip(RoundedCornerShape(11.dp)).background(Color(0xFF161618)))
+            }
+            else if (festivals) Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(Color(0xFF17152D), Color(0xFF6B2D5C), Color(0xFFFFB347)))))
+            else Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(Color(0xFFDCDFE4), Color(0xFF8FB3D9)))))
+            if (on) Box(Modifier.align(Alignment.TopEnd).padding(6.dp).size(22.dp).clip(CircleShape).background(Bop.Accent), contentAlignment = Alignment.Center) {
+                Icon(androidx.compose.material.icons.Icons.Rounded.Check, "Applied", tint = Bop.OnInk, modifier = Modifier.size(15.dp))
+            }
+        }
+        Text(p?.name ?: if (festivals) "Festivals" else "Laya", style = BopType.Caption.copy(fontWeight = androidx.compose.ui.text.font.FontWeight(600)), color = Bop.Text,
+            maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
+        Text(p?.author ?: if (festivals) "Halloween, Diwali…" else "Default look", style = BopType.Caption, color = Bop.Text3, maxLines = 1,
+            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+    }
+    if (confirm && p != null && onRemove != null) androidx.compose.material3.AlertDialog(
+        onDismissRequest = { confirm = false },
+        title = { Text("Remove ${p.name}?") },
+        text = { Text("You can install it again from bopdop.online.") },
+        confirmButton = { androidx.compose.material3.TextButton(onClick = { confirm = false; onRemove() }) { Text("Remove") } },
+        dismissButton = { androidx.compose.material3.TextButton(onClick = { confirm = false }) { Text("Cancel") } },
+    )
 }

@@ -1,3 +1,5 @@
+@file:androidx.annotation.OptIn(markerClass = [androidx.media3.common.util.UnstableApi::class])
+
 package com.dopdop.bopdop.ui.player
 
 import androidx.compose.animation.AnimatedContent
@@ -147,7 +149,7 @@ fun NowPlaying(app: AppState) {
     val t = track ?: return
     if (p <= 0.001f) return
     val palette = rememberArtPalette(t.artwork)
-    val wash by animateColorAsState(if (Bop.halloween) Color(0xFF31223E) else if (Bop.diwali) Color(0xFF292147) else palette.wash, tween(900), label = "wash")
+    val wash by animateColorAsState(if (Bop.pack?.horizonGround != null) Bop.pack!!.horizonGround!! else if (Bop.halloween) Color(0xFF31223E) else if (Bop.diwali) Color(0xFF292147) else palette.wash, tween(900), label = "wash")
     val washDeep by animateColorAsState(if (Bop.halloween) Color(0xFF140E1D) else if (Bop.diwali) Color(0xFF17152D) else palette.washDeep, tween(900), label = "washDeep")
     val haze = rememberHazeState()
     val scope = rememberCoroutineScope()
@@ -176,12 +178,16 @@ fun NowPlaying(app: AppState) {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     DisposableEffect(lifecycle) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_STOP) PlayerConnection.setVideoEnabled(false)
+            if (event == Lifecycle.Event.ON_STOP) { PlayerConnection.videoScreen = false; PlayerConnection.setVideoEnabled(false) }
+            if (event == Lifecycle.Event.ON_START) PlayerConnection.videoScreen = app.nowPlayingPage == NowPlayingPage.ART && app.player.targetValue > 0.5f
         }
         lifecycle.addObserver(observer)
-        onDispose { lifecycle.removeObserver(observer); PlayerConnection.setVideoEnabled(false) }
+        onDispose { lifecycle.removeObserver(observer); PlayerConnection.videoScreen = false; PlayerConnection.setVideoEnabled(false) }
     }
-    LaunchedEffect(app.nowPlayingPage) {
+    // Expanded, on the cover page: where a video can be seen.
+    val expanded = app.player.targetValue > 0.5f
+    LaunchedEffect(app.nowPlayingPage, expanded) {
+        PlayerConnection.videoScreen = app.nowPlayingPage == NowPlayingPage.ART && expanded
         if (app.nowPlayingPage != NowPlayingPage.ART) PlayerConnection.setVideoEnabled(false)
     }
     LaunchedEffect(video.error) { video.error?.let(app::toast) }
@@ -311,17 +317,20 @@ fun NowPlaying(app: AppState) {
                 // Lyrics: the cover swirls slowly behind the words instead of sitting still.
                 // Not at a pixel festival: its own night covers the words' background, and the blurred,
                 // turning covers underneath would keep the GPU busy for nothing.
-                val motion = app.nowPlayingPage == NowPlayingPage.LYRICS && LibraryStore.settings.lyricsMotion && !Bop.pixel &&
+                // A festival, or a theme pack with a backdrop, puts its own night behind the lyrics.
+                val lyricsScene = Bop.festival || Bop.pack?.backdropFile(true) != null
+                val motion = app.nowPlayingPage == NowPlayingPage.LYRICS && LibraryStore.settings.lyricsMotion && !lyricsScene &&
                     !LocalReduceMotion.current && android.os.Build.VERSION.SDK_INT >= 31
                 val motionA by animateFloatAsState(if (motion) 1f else 0f, tween(900), label = "motionBg")
                 if (motionA > 0.01f) LyricsMotionBackground(t.artwork, Modifier.fillMaxSize().graphicsLayer { alpha = motionA })
                 Box(Modifier.fillMaxSize().background(washDeep.copy(alpha = dim)))
                 // Lyrics at a festival: its own night takes over behind the words (always the dark one,
                 // so the cream lyrics read), calmed through the middle where the lines scroll.
-                val festiveLyrics by animateFloatAsState(if (Bop.pixel && app.nowPlayingPage == NowPlayingPage.LYRICS) 1f else 0f, tween(700), label = "festiveLyrics")
+                val festiveLyrics by animateFloatAsState(if (lyricsScene && app.nowPlayingPage == NowPlayingPage.LYRICS) 1f else 0f, tween(700), label = "festiveLyrics")
                 if (festiveLyrics > 0.01f) Box(Modifier.fillMaxSize().graphicsLayer { alpha = festiveLyrics }) {
                     if (Bop.halloween) com.dopdop.bopdop.ui.festive.HalloweenBackground(Modifier.fillMaxSize(), dark = true)
-                    else com.dopdop.bopdop.ui.festive.DiwaliBackground(Modifier.fillMaxSize(), dark = true)
+                    else if (Bop.diwali) com.dopdop.bopdop.ui.festive.DiwaliBackground(Modifier.fillMaxSize(), dark = true)
+                    else Bop.pack?.let { com.dopdop.bopdop.ui.festive.PackBackground(it, Modifier.fillMaxSize(), dark = true) }
                     Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to wash.copy(alpha = 0.15f), 0.25f to washDeep.copy(alpha = 0.55f),
                         0.75f to washDeep.copy(alpha = 0.55f), 1f to wash.copy(alpha = 0.2f))))
                 }
@@ -329,6 +338,7 @@ fun NowPlaying(app: AppState) {
                 Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.62f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.30f))))
                 if (Bop.halloween) com.dopdop.bopdop.ui.festive.HalloweenPlayerHorizon(Modifier.fillMaxWidth().aspectRatio(0.86f).graphicsLayer { alpha = (1f - dim) * (1f - festiveLyrics) })
                 else if (Bop.diwali) com.dopdop.bopdop.ui.festive.DiwaliPlayerHorizon(Modifier.fillMaxWidth().aspectRatio(0.86f).graphicsLayer { alpha = (1f - dim) * (1f - festiveLyrics) })
+                else if (Bop.pack?.horizonFile() != null) com.dopdop.bopdop.ui.festive.PackPlayerHorizon(Bop.pack!!, Modifier.fillMaxWidth().aspectRatio(0.86f).graphicsLayer { alpha = (1f - dim) * (1f - festiveLyrics) })
             }
 
             // Lyrics full screen: after a few quiet seconds while the song plays, everything but the
@@ -431,25 +441,40 @@ private fun androidx.compose.ui.graphics.GraphicsLayerScope.liquidBlur(amount: F
 @Composable
 private fun LyricsMotionBackground(art: String, modifier: Modifier = Modifier) {
     val playing by PlayerConnection.isPlaying.collectAsState()
-    val turn = remember { Animatable(0f) }
+    // One turn a minute. It moves a few tenths of a degree a frame, so 30 updates a second look the
+    // same as 60, and each update re-blurs the backdrop: half the rate is half that work.
+    val turn = remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
     LaunchedEffect(playing) {
         if (!playing) return@LaunchedEffect
-        while (true) turn.animateTo(turn.value + 360f, tween(60_000, easing = androidx.compose.animation.core.LinearEasing))
+        var prev = 0L
+        while (true) androidx.compose.runtime.withFrameMillis { now ->
+            if (prev == 0L) prev = now
+            if (now - prev >= 33) { turn.floatValue = (turn.floatValue + (now - prev) * 0.006f) % 360_000f; prev = now }
+        }
     }
-    BoxWithConstraints(modifier.clipToBounds().blur(72.dp, androidx.compose.ui.draw.BlurredEdgeTreatment.Rectangle)) {
-        val side = maxOf(maxWidth, maxHeight) * 0.95f
-        listOf(Triple(-0.30f, -0.25f, 1f), Triple(0.35f, 0.15f, -0.7f), Triple(-0.10f, 0.45f, 0.45f)).forEach { (fx, fy, speed) ->
-            Artwork(
-                art,
-                Modifier.align(Alignment.Center).size(side).graphicsLayer {
-                    val a = Math.toRadians((turn.value * speed).toDouble())
-                    translationX = (fx + 0.12f * kotlin.math.cos(a).toFloat()) * size.width
-                    translationY = (fy + 0.12f * kotlin.math.sin(a).toFloat()) * size.height
-                    rotationZ = turn.value * speed
-                    alpha = 0.85f
-                },
-                corner = 0.dp, size = 400,
-            )
+    // Blurred at half size and then scaled up: after a blur this heavy the two look the same, and it is
+    // a quarter of the pixels to blur.
+    BoxWithConstraints(modifier.clipToBounds()) {
+        val w = maxWidth; val h = maxHeight
+        Box(
+            Modifier.align(Alignment.Center).requiredSize(w / 2, h / 2)
+                .graphicsLayer { scaleX = 2f; scaleY = 2f }
+                .blur(36.dp, androidx.compose.ui.draw.BlurredEdgeTreatment.Rectangle),
+        ) {
+            val side = maxOf(w, h) * 0.95f / 2
+            listOf(Triple(-0.30f, -0.25f, 1f), Triple(0.35f, 0.15f, -0.7f), Triple(-0.10f, 0.45f, 0.45f)).forEach { (fx, fy, speed) ->
+                Artwork(
+                    art,
+                    Modifier.align(Alignment.Center).size(side).graphicsLayer {
+                        val a = Math.toRadians((turn.floatValue * speed).toDouble())
+                        translationX = (fx + 0.12f * kotlin.math.cos(a).toFloat()) * size.width
+                        translationY = (fy + 0.12f * kotlin.math.sin(a).toFloat()) * size.height
+                        rotationZ = turn.floatValue * speed
+                        alpha = 0.85f
+                    },
+                    corner = 0.dp, size = 200,
+                )
+            }
         }
     }
 }
@@ -638,9 +663,12 @@ private fun LiveLyricLine(t: Track, onOpen: () -> Unit) {
     val synced = lyrics?.synced.orEmpty()
     if (synced.isEmpty()) return
     val line by produceState("", synced) {
+        // Like the full lyrics: a small backward correction of the position never flicks back a line.
+        var shown = -1L
         while (true) {
-            val pos = PlayerConnection.position + com.dopdop.bopdop.data.lyrics.LyricOffsets.of(t.id)
-            value = synced.lastOrNull { it.timeMs <= pos + 150 }?.text?.trim().orEmpty().takeIf { it != "♪" }.orEmpty()
+            val pos = PlayerConnection.position + com.dopdop.bopdop.data.lyrics.LyricOffsets.of(t.id) + 150
+            shown = if (shown < 0 || pos > shown || shown - pos > 2_000) pos else shown
+            value = synced.lastOrNull { it.timeMs <= shown }?.text?.trim().orEmpty().takeIf { it != "♪" }.orEmpty()
             delay(250)
         }
     }
@@ -716,10 +744,9 @@ private fun ProgressPill(t: Track, q: StreamQuality?) {
         seed = t.id.hashCode(),
         onLongPress = { app.sheet = Sheet.SeekBarLook },
         caption = if (video.active) {
-            // The song's own sound, then the picture.
+            // A video plays with YouTube's own sound (Hi-Res comes back with the song), then the picture.
             val res = when { video.height >= 2160 -> "4K"; video.height >= 1440 -> "1440p"; video.height > 0 -> "${video.height}p"; else -> "Video" }
-            // Short while a video plays: the picture already says a lot.
-            listOfNotNull(q?.let { if (it.hiRes) "Hi-Res" else it.codec }, res).joinToString(" · ")
+            "YouTube · $res"
         } else q?.let { if (it.hiRes) "Hi-Res · ${it.label}" else it.label }
             .let { cap -> LibraryStore.settings.let { st ->
                 val tag = if (st.lofi) "Lo-fi" else st.playbackSpeed.takeIf { it != 1f }?.let { speedLabel(it) }

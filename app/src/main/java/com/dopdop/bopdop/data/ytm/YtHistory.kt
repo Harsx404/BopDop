@@ -14,7 +14,7 @@ import org.json.JSONObject
 import java.security.SecureRandom
 
 /**
- * Two-way sync, listening side: songs played in BopDop go into your YouTube Music history, the way
+ * Two-way sync, listening side: songs played in Laya go into your YouTube Music history, the way
  * the YouTube Music app reports them, so its Quick picks, Listen again and mixes learn from what you
  * play here. Only when signed in and on in Settings, once per song played for 30 s (or half a shorter song). JioSaavn
  * and on-phone songs are reported as their YouTube Music copy when they have one.

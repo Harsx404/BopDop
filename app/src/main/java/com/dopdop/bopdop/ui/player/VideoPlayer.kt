@@ -57,6 +57,14 @@ import dev.chrisbanes.haze.HazeState
 @Composable
 fun VideoModeSwitch(video: VideoPlaybackState, haze: HazeState, modifier: Modifier = Modifier) {
     val isVideo = video.active || video.loading
+    // While the switch is on screen, look the song's video up ahead of a tap (after a moment, so
+    // skipping through songs doesn't search for each one).
+    val songId = PlayerConnection.current.collectAsState().value?.id
+    androidx.compose.runtime.LaunchedEffect(songId) {
+        if (songId == null) return@LaunchedEffect
+        kotlinx.coroutines.delay(1_500)
+        PlayerConnection.prefetchVideo()
+    }
     val segment = 72.dp
     val thumbX by animateDpAsState(if (isVideo) segment else 0.dp, spring(dampingRatio = 0.72f, stiffness = 520f), label = "modeThumb")
     val shape = RoundedCornerShape(50)
@@ -72,7 +80,7 @@ fun VideoModeSwitch(video: VideoPlaybackState, haze: HazeState, modifier: Modifi
                 val selected = option == isVideo
                 Row(
                     Modifier.width(segment).height(28.dp).clip(shape)
-                        .selectable(selected, interactionSource = press, indication = null, role = Role.Tab) { PlayerConnection.setVideoEnabled(option) },
+                        .selectable(selected, interactionSource = press, indication = null, role = Role.Tab) { PlayerConnection.chooseVideo(option) },
                     horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically,
                 ) {
                     val ink = if (selected) Color(0xFF15161B) else Color.White

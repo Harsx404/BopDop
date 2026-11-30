@@ -4,22 +4,19 @@ import com.dopdop.bopdop.data.model.SongVersion
 import com.dopdop.bopdop.data.model.Track
 
 /**
- * Turns YouTube Music's radio for a song into BopDop's up-next, the way Spotify's radio feels:
+ * Turns YouTube Music's radio for a song into Laya's up-next. YouTube's order is the
+ * recommendation (it already follows the seed and, when you're signed in, your account), so it's
+ * kept, and only cleaned up:
  *
- * - Out: songs marked "Not for me", the seed song in any version, and songs you heard recently
- *   (unless they're liked: favourites may come round again, just not right away).
- * - Spread: one artist doesn't take over; no artist twice in any three songs in a row, and at
- *   most three songs per artist in the first twenty.
- * - Familiar + new: every fifth song is one of your liked songs by an artist in this radio (or the
- *   seed's), so a long session stays yours while most of it is discovery.
- *
- * - Your taste: YouTube's order (it already ranks by how well each song follows the seed) is nudged
- *   by [Taste]: artists you play and like move up a few places, artists you keep skipping sink, and
- *   songs you've skipped twice lately are left out (liked ones excepted).
+ * - Out: songs marked "Not for me", the seed song in any version, songs you skipped twice lately,
+ *   and songs from your last few plays (liked ones may come round again, just not right away).
+ * - The same recording once, and the same artist never twice in a row when anything else is left.
+ * - An artist you skip far more than you play sinks a few places; nothing is pushed up past
+ *   YouTube's own picks, and nothing is added that YouTube didn't suggest.
  */
 object Recommender {
-    private const val RECENT = 40
-    private const val FAMILIAR_EVERY = 5
+    /** Plays that are too recent to come round again. */
+    private const val RECENT = 15
 
     fun primaryArtist(t: Track) = SongVersion.artists(t.artist).firstOrNull().orEmpty()
 
@@ -28,42 +25,18 @@ object Recommender {
         val likedSet = liked.map { it.id }.toHashSet()
         fun heardRecently(t: Track) = t.id !in likedSet && recent.any { SongVersion.sameSong(it, t) }
         fun skippedOut(t: Track) = t.id !in likedSet && taste.skips(t) >= Taste.SKIPS_TO_DROP
-        val fresh = pool.asSequence()
+        val waiting = pool.asSequence()
             .filter { !disliked(it) && !SongVersion.sameSong(it, seed) && !heardRecently(it) && !skippedOut(it) }
             .distinctBy { SongVersion.recordingKey(it.title) + "|" + primaryArtist(it) }
             .toList()
-            .let(taste::reorder)
-
-        // Familiar picks: liked songs by artists this radio is about.
-        val artists = (fresh.map(::primaryArtist) + primaryArtist(seed)).filter { it.isNotEmpty() }.toSet()
-        val familiar = liked.filter { l ->
-            primaryArtist(l) in artists && !SongVersion.sameSong(l, seed) && recent.take(15).none { SongVersion.sameSong(it, l) } &&
-                fresh.none { SongVersion.sameSong(it, l) } && !disliked(l) && taste.skips(l) < Taste.SKIPS_TO_DROP
-        }.shuffled(kotlin.random.Random(seed.id.hashCode())).toMutableList()
-
-        val out = ArrayList<Track>()
-        val waiting = fresh.toMutableList()
-        val perArtist = HashMap<String, Int>()
-        fun fits(t: Track): Boolean {
-            val a = primaryArtist(t)
-            if (a.isEmpty()) return true
-            if (out.takeLast(2).any { primaryArtist(it) == a }) return false
-            return out.size >= 20 || (perArtist[a] ?: 0) < 3
-        }
-        fun notAdjacent(t: Track) = primaryArtist(t).let { a -> a.isEmpty() || out.takeLast(2).none { primaryArtist(it) == a } }
-        var owed = false
-        while (waiting.isNotEmpty() || familiar.isNotEmpty()) {
-            if ((out.size + 1) % FAMILIAR_EVERY == 0 && familiar.isNotEmpty()) owed = true
-            // A familiar song is due: in at this slot, or the first one after where it fits.
-            val next = if (owed) familiar.firstOrNull(::fits)?.also { familiar.remove(it); owed = false } else null
-            val chosen = next ?: waiting.firstOrNull(::fits)?.also { waiting.remove(it) }
-                // Nothing fits every rule: at least don't repeat an artist within three.
-                ?: waiting.firstOrNull(::notAdjacent)?.also { waiting.remove(it) }
-                ?: waiting.firstOrNull()?.also { waiting.remove(it) }
-                ?: familiar.removeAt(0)
-            out += chosen
-            primaryArtist(chosen).takeIf { it.isNotEmpty() }?.let { perArtist[it] = (perArtist[it] ?: 0) + 1 }
-            if (waiting.isEmpty() && out.size >= pool.size) break
+            .let(taste::sinkSkipped)
+            .toMutableList()
+        val out = ArrayList<Track>(waiting.size)
+        while (waiting.isNotEmpty()) {
+            val last = out.lastOrNull()?.let(::primaryArtist).orEmpty()
+            // YouTube's next pick, unless it's the same artist again and another is waiting.
+            val i = waiting.indexOfFirst { last.isEmpty() || primaryArtist(it) != last }.takeIf { it >= 0 } ?: 0
+            out += waiting.removeAt(i)
         }
         return out
     }
@@ -78,16 +51,10 @@ class Taste(private val artistScore: Map<String, Double>, private val songSkips:
     fun affinity(t: Track) = artistScore[Recommender.primaryArtist(t).lowercase()] ?: 0.0
     fun skips(t: Track) = songSkips[key(t)] ?: 0
 
-    /**
-     * YouTube's order, nudged: a liked or much-played artist moves up to about seven places, one
-     * you skip far more than you play drops eight. A stable sort, so equal songs keep their order.
-     */
-    fun reorder(tracks: List<Track>): List<Track> {
+    /** YouTube's order, except that an artist you skip far more than you play drops eight places. A stable sort. */
+    fun sinkSkipped(tracks: List<Track>): List<Track> {
         if (artistScore.isEmpty()) return tracks
-        return tracks.withIndex().sortedBy { (i, t) ->
-            val a = affinity(t)
-            i - 2.5 * kotlin.math.ln(1.0 + a.coerceAtLeast(0.0)).coerceAtMost(3.0) + if (a <= -3.0) 8.0 else 0.0
-        }.map { it.value }
+        return tracks.withIndex().sortedBy { (i, t) -> i + if (affinity(t) <= -3.0) 8.0 else 0.0 }.map { it.value }
     }
 
     companion object {

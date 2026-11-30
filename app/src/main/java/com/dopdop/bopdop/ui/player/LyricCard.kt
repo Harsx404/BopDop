@@ -72,7 +72,7 @@ fun LyricCardDialog(t: Track, palette: ArtPalette, lines: List<String>, onDismis
                     modifier = Modifier.clip(RoundedCornerShape(50)).background(Color.White).bounceClick {
                         scope.launch {
                             val bmp = layer.toImageBitmap().asAndroidBitmap()
-                            shareBitmap(ctx, bmp, "${t.title} lyrics", "${t.title} · ${t.artist} — on BopDop", "Share lyrics")
+                            shareBitmap(ctx, bmp, "${t.title} lyrics", "${t.title} · ${t.artist} — on Laya", "Share lyrics")
                         }
                     }.padding(horizontal = 28.dp, vertical = 12.dp))
             }
@@ -110,7 +110,7 @@ private fun StoryCard(t: Track, palette: ArtPalette, lines: List<String>) {
                 }
             }
             Spacer(Modifier.height(16.dp))
-            Text("BopDop", style = BopType.Caption.copy(fontWeight = FontWeight(700)), color = Color.White.copy(alpha = 0.7f),
+            Text("Laya", style = BopType.Caption.copy(fontWeight = FontWeight(700)), color = Color.White.copy(alpha = 0.7f),
                 modifier = Modifier.align(Alignment.CenterHorizontally))
         }
     }

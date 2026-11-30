@@ -154,8 +154,8 @@ fun SeekBar(
     }
 }
 
-private val Rest get() = if (Bop.halloween) Color(0xFF9D80B5).copy(alpha = 0.48f) else if (Bop.diwali) Color(0xFFB7678C).copy(alpha = 0.5f) else Color.White.copy(alpha = 0.26f)
-private val Played get() = Bop.MediaAccent
+private val Rest get() = Bop.pack?.seekRest ?: if (Bop.halloween) Color(0xFF9D80B5).copy(alpha = 0.48f) else if (Bop.diwali) Color(0xFFB7678C).copy(alpha = 0.5f) else Color.White.copy(alpha = 0.26f)
+private val Played get() = Bop.pack?.seekPlayed ?: Bop.MediaAccent
 
 /** The upright pill that marks the playhead; returns the y of its top. */
 private fun DrawScope.pillThumb(x: Float, cy: Float, thumbH: Float): Float {

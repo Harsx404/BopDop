@@ -13,12 +13,12 @@ import androidx.media3.session.SessionToken
 import com.dopdop.bopdop.data.LibraryStore
 import com.dopdop.bopdop.data.MusicRepository
 import com.dopdop.bopdop.data.model.Track
-import com.dopdop.bopdop.data.model.MusicVideoMatch
 import com.dopdop.bopdop.data.ytm.YtMusic
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -63,6 +63,24 @@ object PlayerConnection {
     private var volumeBeforeFade: Float? = null
     private var sleepJob: Job? = null
 
+    private val _notices = kotlinx.coroutines.flow.MutableSharedFlow<String>(extraBufferCapacity = 4)
+    /** Short messages from playback for the screen to show ("Skipped sponsor"). */
+    val notices: kotlinx.coroutines.flow.SharedFlow<String> = _notices
+    fun toast(message: String) { _notices.tryEmit(message) }
+
+    /** A Listen Together guest is hearing the host over Wi-Fi: its own copy pauses (and loads nothing). */
+    fun pauseForWifi() = withController { c -> c.pause() }
+
+    /** Seek [t] (the song playing) to its best part, found on the file that's playing. */
+    fun jumpToBestPart(t: Track) = withController { c ->
+        if (c.currentMediaItem?.mediaId != t.id) return@withController
+        val dur = c.duration.takeIf { it > 0 } ?: return@withController
+        scope.launch {
+            val start = BestPart.of(t, dur)
+            withController { cc -> if (cc.currentMediaItem?.mediaId == t.id) { cc.seekTo(start); toast("Best part") } }
+        }
+    }
+
     val position: Long get() = controller?.currentPosition ?: 0L
     val bufferedPosition: Long get() = controller?.bufferedPosition ?: 0L
     val duration: Long get() = controller?.duration?.takeIf { it > 0 } ?: ((_current.value?.durationSec ?: 0) * 1000L)
@@ -86,7 +104,13 @@ object PlayerConnection {
     }
 
     private val listener = object : Player.Listener {
-        override fun onEvents(player: Player, events: Player.Events) { sync(player) }
+        override fun onEvents(player: Player, events: Player.Events) {
+            sync(player)
+            // Video mode carries on to the next song (buttons, queue, auto-advance) while the picture is on screen.
+            if (events.contains(Player.EVENT_MEDIA_ITEM_TRANSITION) && videoMode && videoScreen && player.currentMediaItem?.videoId == null) {
+                scope.launch { delay(300); setVideoEnabled(true) }
+            }
+        }
     }
 
     private fun sync(p: Player) {
@@ -139,12 +163,28 @@ object PlayerConnection {
      * downloading, and switching back for the same song is instant. Only the first switch to
      * Video for a song has to find and load the video.
      */
+    /** You picked Video (until you pick Song): each new song switches to its video too. */
+    @Volatile private var videoMode = false
+    /** The player is open on its cover page with the app in front: video only follows songs while it can be seen. */
+    @Volatile var videoScreen = false
+
+    /** The Song | Video switch: [enabled] by the user, so it sticks across songs. */
+    fun chooseVideo(enabled: Boolean) { videoMode = enabled; setVideoEnabled(enabled) }
+
     fun setVideoEnabled(enabled: Boolean) = withController { c ->
         val item = c.currentMediaItem ?: return@withController
         val track = item.toTrack() ?: return@withController
         if (!enabled) {
             cancelVideoRequest()
-            if (item.videoId != null) showPicture(c, false)
+            if (item.videoId != null) {
+                // Back to the song itself (Hi-Res again), at the same moment of the music.
+                val index = c.currentMediaItemIndex
+                val at = (c.currentPosition - (videoShift[track.id] ?: 0L)).coerceAtLeast(0)
+                showPicture(c, false)
+                c.replaceMediaItem(index, track.toMediaItem())
+                c.seekTo(index, at)
+                c.prepare()
+            }
             _video.value = VideoPlaybackState(trackId = track.id)
             return@withController
         }
@@ -161,21 +201,20 @@ object PlayerConnection {
         videoJob = scope.launch {
             try {
                 val cap = VideoQualityPolicy.maxHeight(LibraryStore.settings.videoQuality)
-                val (match, streams, songAt) = withContext(Dispatchers.IO) {
-                    val match = YtMusic.musicVideoFor(track) ?: throw IllegalStateException("No music video found for this song")
-                    val streams = VideoResolver.prepare(match.videoId, cap)
-                    Triple(match, streams, songStartInVideo(match))
-                }
+                // Usually already found while the player was open (see prefetchVideo); else found now.
+                val (match, streams) = findVideo(track, cap).await()
                 if (request != videoRequest || generation != playGeneration || c.currentMediaItem?.mediaId != track.id) return@launch
                 val index = c.currentMediaItemIndex
-                // The song keeps playing from its own source; only the picture changes, so its
-                // timeline (and position) stay the song's.
-                val position = c.currentPosition
+                // The video plays with its own sound, on its own timeline, from the same moment of the
+                // music: YouTube Music's song-to-video map gives the shift (an intro, say), else none.
+                val shift = match.segments.firstOrNull()?.let { it.videoStartMs - it.songStartMs } ?: 0L
+                videoShift[track.id] = shift
+                val position = (c.currentPosition + shift).coerceAtLeast(0)
                 _video.value = VideoPlaybackState(track.id, active = true,
                     aspectRatio = if (streams.width > 0 && streams.height > 0) streams.width.toFloat() / streams.height else 16f / 9f,
                     height = streams.height).also { videoLooks[track.id] = it }
                 showPicture(c, true)
-                c.replaceMediaItem(index, track.toMediaItem().forVideo(match.videoId, streams.audio != null, cap, songAt, match.durationSec))
+                c.replaceMediaItem(index, track.toMediaItem().forVideo(match.videoId, streams.audio != null, cap))
                 c.seekTo(index, position)
                 c.prepare()
             } catch (e: CancellationException) {
@@ -191,11 +230,43 @@ object PlayerConnection {
     }
 
     /**
-     * ms into the video that lines up with the song's 0:00. YouTube Music's timing map gives it
-     * when the video only adds an intro; otherwise both start together.
+     * A song's video being found, or found: which video, and its streams (the slow part: searches,
+     * stream clients, tokens). Shared by the switch and the look-ahead, so a tap waits only for
+     * what's left. Kept for the current song; a failure is tried again on the next ask.
      */
-    private fun songStartInVideo(match: MusicVideoMatch): Long =
-        match.segments.singleOrNull()?.let { it.videoStartMs - it.songStartMs }?.coerceAtLeast(0) ?: 0L
+    private class VideoFind(val trackId: String, val cap: Int, val at: Long,
+                            val job: kotlinx.coroutines.Deferred<Pair<com.dopdop.bopdop.data.model.MusicVideoMatch, com.dopdop.bopdop.data.ytm.ResolvedVideo>>) {
+        @Volatile var failed = false
+        init { job.invokeOnCompletion { if (it != null) failed = true } }
+    }
+    private var videoFind: VideoFind? = null
+
+    private fun findVideo(track: Track, cap: Int): kotlinx.coroutines.Deferred<Pair<com.dopdop.bopdop.data.model.MusicVideoMatch, com.dopdop.bopdop.data.ytm.ResolvedVideo>> {
+        videoFind?.let { f ->
+            // Stream urls last hours; past 30 minutes VideoResolver checks and renews them anyway.
+            if (f.trackId == track.id && f.cap == cap && !f.failed && System.currentTimeMillis() - f.at < 30 * 60_000) return f.job
+        }
+        val job = scope.async(Dispatchers.IO) {
+            val match = YtMusic.musicVideoFor(track) ?: throw IllegalStateException("No music video found for this song")
+            match to VideoResolver.prepare(match.videoId, cap)
+        }
+        videoFind = VideoFind(track.id, cap, System.currentTimeMillis(), job)
+        return job
+    }
+
+    /**
+     * Look-ahead while the full player shows the Song | Video switch: find the playing song's video
+     * now, so tapping Video doesn't wait for the search and stream lookup. Only the lookup: nothing
+     * of the video itself is downloaded until it's chosen.
+     */
+    fun prefetchVideo() = withController { c ->
+        val track = c.currentMediaItem?.toTrack() ?: return@withController
+        if (track.isPodcast || c.currentMediaItem?.videoId != null) return@withController
+        findVideo(track, VideoQualityPolicy.maxHeight(LibraryStore.settings.videoQuality))
+    }
+
+    /** Each song's best-known shift into its video, to carry the position back when the video is turned off. */
+    private val videoShift = HashMap<String, Long>()
 
     private var stallJob: Job? = null
     /** Size and resolution of each song's video, so turning the picture back on is instant. */
@@ -230,8 +301,11 @@ object PlayerConnection {
             cancelVideoRequest()
             val index = c.currentMediaItemIndex
             val position = c.currentPosition
-            c.replaceMediaItem(index, track.toMediaItem())
-            c.seekTo(index, position)
+            // A fresh item beside it, not replaceMediaItem: that keeps the stuck video source when the
+            // address matches.
+            c.addMediaItem(index + 1, track.toMediaItem())
+            c.seekTo(index + 1, position)
+            c.removeMediaItem(index)
             c.prepare()
             _video.value = VideoPlaybackState(trackId = id, error = "Video was slow, so the song carried on without it.")
         }

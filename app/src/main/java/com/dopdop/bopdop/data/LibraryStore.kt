@@ -45,9 +45,9 @@ enum class VocalMode(val label: String) { OFF("Off"), VOCALS("Vocals only"), INS
 /** Light or dark look; [SYSTEM] follows the phone. */
 enum class ThemeMode(val label: String) { SYSTEM("Auto"), LIGHT("Light"), DARK("Dark") }
 
-/** The app's typeface: BopDop's own (Plus Jakarta Sans) or one of the families every phone has. */
+/** The app's typeface: Laya's own (Plus Jakarta Sans) or one of the families every phone has. */
 enum class AppFont(val label: String) {
-    BOPDOP("BopDop"), SYSTEM("Phone default"), CONDENSED("Condensed"), SERIF("Serif"), MONO("Mono"), CASUAL("Casual"), CURSIVE("Handwritten"),
+    BOPDOP("Laya"), SYSTEM("Phone default"), CONDENSED("Condensed"), SERIF("Serif"), MONO("Mono"), CASUAL("Casual"), CURSIVE("Handwritten"),
     /** A font file the user imported; see [CustomFont]. */
     CUSTOM("Your font"),
 }
@@ -130,6 +130,8 @@ data class Settings(
     val diwaliStory: Int = 0,
     /** An update the user waved away; the next newer one is offered again. */
     val skippedUpdate: String = "",
+    /** The applied theme pack from the store ("" for none: Laya's own look, or the festival's). */
+    val themePack: String = "",
     /**
      * Now-playing island around the camera cutout, inside the app. Unset means the default: on,
      * except on phones that already have their own island (see NativeIsland).
@@ -140,6 +142,16 @@ data class Settings(
     /** Android 16 Live Update: what's playing in the phone's own island / status chip. */
     val liveUpdate: Boolean = true,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
+    /** First-run welcome done (or skipped). */
+    val onboarded: Boolean = false,
+    /** Downloads are also saved, tagged, to the phone's Music/Laya folder. */
+    val saveDownloads: Boolean = true,
+    /** SponsorBlock in video mode: skip the parts the community marked, of the [skipKinds] kinds. */
+    val skipInVideos: Boolean = true,
+    val skipKinds: List<String> = emptyList(),
+    /** Best parts only: each song plays [bestPartSec] seconds from its best part, then moves on. */
+    val bestParts: Boolean = false,
+    val bestPartSec: Int = 45,
     val font: AppFont = AppFont.BOPDOP,
     val textSize: TextSize = TextSize.DEFAULT,
     /** The imported font's stored file name and the name it's shown by; blank until one is imported. */
@@ -182,8 +194,9 @@ data class Settings(
         .put("refreshRate", refreshRate).put("localFolder", localFolder ?: "").put("filterNonMusic", filterNonMusic)
         .put("floatOutput", floatOutput).put("crossfadeSec", crossfadeSec).put("lockScreenLyrics", lockScreenLyrics)
         .put("seekStyle", seekStyle.name).put("mascot", mascot.name)
-        .put("festiveLevel", festiveLevel.name).put("festivePick", festivePick.name).put("diwaliStory", diwaliStory).put("skippedUpdate", skippedUpdate)
-        .put("islandOverlay", islandOverlay).put("liveUpdate", liveUpdate).put("themeMode", themeMode.name).put("font", font.name).put("textSize", textSize.name).put("customFont", customFont).put("customFontName", customFontName)
+        .put("festiveLevel", festiveLevel.name).put("festivePick", festivePick.name).put("diwaliStory", diwaliStory).put("skippedUpdate", skippedUpdate).put("themePack", themePack)
+        .put("islandOverlay", islandOverlay).put("liveUpdate", liveUpdate).put("themeMode", themeMode.name).put("onboarded", onboarded).put("saveDownloads", saveDownloads).put("skipInVideos", skipInVideos).put("skipKinds", JSONArray(skipKinds))
+        .put("bestParts", bestParts).put("bestPartSec", bestPartSec).put("font", font.name).put("textSize", textSize.name).put("customFont", customFont).put("customFontName", customFontName)
         .put("audioWifi", audioWifi.name).put("audioMobile", audioMobile.name).put("playbackSpeed", playbackSpeed.toDouble())
         .put("lofi", lofi).put("lofiSpeed", lofiSpeed.toDouble()).put("lofiPitch", lofiPitch.toDouble()).put("lofiReverb", lofiReverb.toDouble())
         .put("shuffle", shuffle).put("repeat", repeat).put("libraryList", libraryList).put("listenBrainzToken", listenBrainzToken).put("listenBrainzUser", listenBrainzUser)
@@ -265,10 +278,18 @@ data class Settings(
             festivePick = runCatching { FestivePick.valueOf(o.optString("festivePick")) }.getOrDefault(FestivePick.AUTO),
             diwaliStory = o.optInt("diwaliStory", 0),
             skippedUpdate = o.optString("skippedUpdate"),
+            themePack = o.optString("themePack"),
             islandInApp = if (o.has("islandInApp")) o.optBoolean("islandInApp") else null,
             islandOverlay = o.optBoolean("islandOverlay", false),
             liveUpdate = o.optBoolean("liveUpdate", true),
             themeMode = runCatching { ThemeMode.valueOf(o.optString("themeMode")) }.getOrDefault(ThemeMode.SYSTEM),
+            // People who used Laya before the welcome existed have settings already: they skip it.
+            saveDownloads = o.optBoolean("saveDownloads", true),
+            onboarded = o.optBoolean("onboarded", o.has("themeMode") || o.has("languages")),
+            skipInVideos = o.optBoolean("skipInVideos", true),
+            skipKinds = o.optJSONArray("skipKinds")?.let { a -> (0 until a.length()).map { a.optString(it) } }.orEmpty(),
+            bestParts = o.optBoolean("bestParts", false),
+            bestPartSec = o.optInt("bestPartSec", 45).coerceIn(15, 120),
             font = runCatching { AppFont.valueOf(o.optString("font")) }.getOrDefault(AppFont.BOPDOP),
             textSize = runCatching { TextSize.valueOf(o.optString("textSize")) }.getOrDefault(TextSize.DEFAULT),
             customFont = o.optString("customFont"),

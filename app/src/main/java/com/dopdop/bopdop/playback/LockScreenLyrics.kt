@@ -26,7 +26,8 @@ internal class LockScreenLyrics(private val scope: CoroutineScope, private val p
     init {
         scope.launch {
             while (isActive) {
-                delay(250)
+                // A line every quarter second while it can show; otherwise a slow check.
+                delay(if (LibraryStore.settings.lockScreenLyrics && runCatching { player().isPlaying }.getOrDefault(false)) 250 else 1_000)
                 runCatching { tick() }
             }
         }

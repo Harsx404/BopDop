@@ -26,7 +26,7 @@ import kotlin.math.min
 import kotlin.random.Random
 
 /**
- * The home-screen widgets, drawn as pictures so they can look like BopDop rather than stock
+ * The home-screen widgets, drawn as pictures so they can look like Laya rather than stock
  * widgets: a record sliding out of its sleeve, the song's waveform as the progress bar, glass
  * buttons and the app's own type. Everything is laid out in dp; the matching tap areas are in
  * the widget_*_canvas layouts, so the numbers here and there must stay in step ([Np], [Up], [Quick]).
@@ -236,7 +236,7 @@ internal object WidgetArt {
     /** Covers must be software bitmaps to be drawn here; hardware ones are copied. */
     fun soft(b: Bitmap?): Bitmap? = if (b != null && Build.VERSION.SDK_INT >= 26 && b.config == Bitmap.Config.HARDWARE) b.copy(Bitmap.Config.ARGB_8888, false) else b
 
-    /** The cover's own deep colour (as album-art widgets do), or BopDop's ember when there's no cover. */
+    /** The cover's own deep colour (as album-art widgets do), or Laya's ember when there's no cover. */
     private fun tint(cover: Bitmap?): Int {
         val p = cover?.let { androidx.palette.graphics.Palette.from(it).maximumColorCount(16).generate() }
         val c = p?.let { it.getDarkVibrantColor(it.getVibrantColor(it.getDominantColor(0xFF7A1E12.toInt()))) } ?: 0xFF7A1E12.toInt()
@@ -335,7 +335,7 @@ internal object WidgetArt {
                 skipGlyph(c, nextCx, cy, 16 * k, forward = true)
                 val maxW = prevCx - btn / 2 - 16 * k
                 c.line(t?.title ?: "Nothing playing", text(ctx, s, 17f, 800, Color.WHITE), 16 * k, h - 30 * k, maxW)
-                c.line(t?.artist ?: "Tap to open BopDop", text(ctx, s, 13f, 500, 0xD9FFFFFF.toInt()), 16 * k, h - 13 * k, maxW)
+                c.line(t?.artist ?: "Tap to open Laya", text(ctx, s, 13f, 500, 0xD9FFFFFF.toInt()), 16 * k, h - 13 * k, maxW)
             }
         }
         return out

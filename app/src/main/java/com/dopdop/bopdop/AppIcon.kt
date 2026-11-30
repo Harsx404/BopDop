@@ -6,11 +6,11 @@ import android.content.pm.PackageManager
 
 /** The home-screen icon: one launcher alias per look, exactly one enabled (see the manifest). */
 enum class AppIcon(val alias: String, val label: String, val background: Int, val foreground: Int) {
-    CLASSIC(".IconClassic", "Classic", R.drawable.ic_launcher_bg, R.drawable.ic_launcher_fg),
-    DARK(".IconDark", "Orange glass", R.drawable.ic_launcher_bg_dark, R.drawable.ic_launcher_fg_dark),
-    LIGHT(".IconLight", "Light glass", R.drawable.ic_launcher_bg_light, R.drawable.ic_launcher_fg_light),
-    HALLOWEEN(".IconHalloween", "Halloween", R.drawable.bopdop_halloween_background, R.drawable.bopdop_halloween_foreground),
-    DIWALI(".IconDiwali", "Diwali", R.drawable.bopdop_diwali_background, R.drawable.bopdop_diwali_foreground);
+    CLASSIC(".IconClassic", "Cotton candy", R.drawable.ic_launcher_bg, R.drawable.ic_launcher_fg),
+    DARK(".IconDark", "Candy night", R.drawable.ic_launcher_bg_dark, R.drawable.ic_launcher_fg_dark),
+    LIGHT(".IconLight", "Candy light", R.drawable.ic_launcher_bg_light, R.drawable.ic_launcher_fg_light),
+    HALLOWEEN(".IconHalloween", "Halloween", R.drawable.laya_halloween, R.drawable.ic_launcher_empty),
+    DIWALI(".IconDiwali", "Diwali", R.drawable.laya_diwali, R.drawable.ic_launcher_empty);
 
     private fun component(context: Context) = ComponentName(context.packageName, "com.dopdop.bopdop" + alias)
 
@@ -23,7 +23,7 @@ enum class AppIcon(val alias: String, val label: String, val background: Int, va
                 ?.let { n -> entries.firstOrNull { it.name == n } } ?: current(context)
 
         /**
-         * Pick [icon]. It's applied when BopDop goes to the background ([applyPending]): the app
+         * Pick [icon]. It's applied when Laya goes to the background ([applyPending]): the app
          * was opened through the current icon's launcher entry, and switching that entry off
          * while the app is on screen makes Android close it.
          */

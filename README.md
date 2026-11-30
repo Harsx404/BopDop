@@ -2,12 +2,11 @@
 
 <br/>
 
-<img src="docs/brand/app-icon-glass.png" alt="BopDop app icon" width="140" />
+<img src="docs/brand/laya-icon.svg" alt="Laya app icon" width="140" />
 
 <h1>
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/brand/wordmark-dark.png">
-    <img src="docs/brand/wordmark.png" alt="bopdop" width="300">
+    <img src="docs/brand/laya-logo.svg" alt="Laya" width="300">
   </picture>
 </h1>
 
@@ -30,11 +29,11 @@ and mixes made from what you actually play.
 </div>
 
 > [!IMPORTANT]
-> BopDop is an independent project. It is not affiliated with, endorsed by or connected to YouTube, Google, JioSaavn or Spotify.
+> Laya is an independent project. It is not affiliated with, endorsed by or connected to YouTube, Google, JioSaavn or Spotify.
 
-<img src="docs/readme/banner.jpg" alt="BopDop: lyrics, Now Playing and Library" width="100%" />
+<img src="docs/readme/banner.jpg" alt="Laya: lyrics, Now Playing and Library" width="100%" />
 
-## Why BopDop
+## Why Laya
 
 <table>
   <tr>
@@ -172,10 +171,10 @@ and mixes made from what you actually play.
 
    | File | For |
    |---|---|
-   | `BopDop-v…-arm64-v8a.apk` | Almost every phone from the last several years. **Start here.** |
-   | `BopDop-v…-armeabi-v7a.apk` | Older 32-bit phones |
-   | `BopDop-v…-x86_64.apk` | Emulators and Chromebooks |
-   | `BopDop-v….apk` | Works everywhere; larger download |
+   | `Laya-v…-arm64-v8a.apk` | Almost every phone from the last several years. **Start here.** |
+   | `Laya-v…-armeabi-v7a.apk` | Older 32-bit phones |
+   | `Laya-v…-x86_64.apk` | Emulators and Chromebooks |
+   | `Laya-v….apk` | Works everywhere; larger download |
 
 3. Open it, and allow your browser to install apps if Android asks.
 
@@ -203,9 +202,9 @@ What's done and what's next is tracked in **[docs/FEATURE_SHEET.md](docs/FEATURE
 
 ## Disclaimer
 
-BopDop is an independent, third-party music player. It is **not** associated with Google LLC, YouTube, YouTube Music, JioSaavn, Spotify or their parent companies.
+Laya is an independent, third-party music player. It is **not** associated with Google LLC, YouTube, YouTube Music, JioSaavn, Spotify or their parent companies.
 
-- **No media hosting.** BopDop does not host, upload or store copyrighted music. It plays files on your phone and streams from public or user-authenticated services.
+- **No media hosting.** Laya does not host, upload or store copyrighted music. It plays files on your phone and streams from public or user-authenticated services.
 - **Personal use.** You are responsible for using it in line with your local laws and the terms of the services you connect.
 - **Your data stays with you.** Your library, history and settings are stored on your phone. Sign-ins and scrobbling go only to the services you choose.
 

@@ -13,8 +13,8 @@ android {
         applicationId = "com.dopdop.bopdop"
         minSdk = 26
         targetSdk = 36
-        versionCode = 23
-        versionName = "1.3.0-beta.6.7.9"
+        versionCode = 24
+        versionName = "1.3.0-beta.7"
 
     }
 
@@ -100,6 +100,8 @@ dependencies {
     val media3 = "1.11.1"
     implementation("androidx.media3:media3-exoplayer:$media3")
     implementation("androidx.media3:media3-session:$media3")
+    // Tags (title, artist, cover, lyrics) on downloads saved to the phone's Music folder. LGPL-2.1.
+    implementation("net.jthink:jaudiotagger:3.0.1")
     implementation("androidx.media3:media3-datasource-okhttp:$media3")
     implementation("androidx.media3:media3-cast:$media3")
     implementation("androidx.mediarouter:mediarouter:1.8.1")

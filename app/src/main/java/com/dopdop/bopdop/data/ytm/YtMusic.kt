@@ -183,6 +183,19 @@ object YtMusic {
         return Card("yt:$id", kind, title, subtitle, bigThumb(thumbs))
     }
 
+    /**
+     * A mix ("My Supermix", "My Mix 1", Discover, New release mix…): a card that starts a play queue
+     * (a watch playlist) instead of opening a page. Kept as a playlist card; [collection] loads it.
+     */
+    private fun mixCard(nav: JSONObject?, title: String, subtitle: String, thumbs: JSONArray?): Card? {
+        val pid = nav?.optJSONObject("watchPlaylistEndpoint")?.optString("playlistId")?.ifEmpty { null } ?: return null
+        if (title.isBlank()) return null
+        return Card("yt:$pid", CardKind.PLAYLIST, title, subtitle, bigThumb(thumbs))
+    }
+
+    /** A YouTube Music mix or radio (RD…), played as a queue rather than browsed as a playlist page. */
+    fun isMix(playlistId: String) = playlistId.startsWith("RD") && !playlistId.startsWith("RDCLAK")
+
     private fun isExplicit(r: JSONObject) = r.optJSONArray("badges")?.toString()?.contains("MUSIC_EXPLICIT_BADGE") == true
 
     private sealed interface Item { data class T(val t: Track) : Item; data class C(val c: Card) : Item }
@@ -198,6 +211,7 @@ object YtMusic {
             ?: r.optJSONObject("overlay")?.optJSONObject("musicItemThumbnailOverlayRenderer")?.optJSONObject("content")
                 ?.optJSONObject("musicPlayButtonRenderer")?.optJSONObject("playNavigationEndpoint")?.optJSONObject("watchEndpoint")?.optString("videoId")?.ifEmpty { null }
         if (videoId == null) {
+            mixCard(r.optJSONObject("navigationEndpoint"), text(cols.getOrNull(0)), text(cols.getOrNull(1)), thumbs)?.let { return Item.C(it) }
             val be = r.optJSONObject("navigationEndpoint")?.optJSONObject("browseEndpoint") ?: return null
             return browseCard(be, text(cols.getOrNull(0)), text(cols.getOrNull(1)), thumbs)?.let { Item.C(it) }
         }
@@ -216,6 +230,7 @@ object YtMusic {
         val thumbs = r.optJSONObject("thumbnailRenderer")?.optJSONObject("musicThumbnailRenderer")?.optJSONObject("thumbnail")?.optJSONArray("thumbnails")
         val vid = r.optJSONObject("navigationEndpoint")?.optJSONObject("watchEndpoint")?.optString("videoId")?.ifEmpty { null }
         if (vid != null) return Item.T(track(vid, text(r.optJSONObject("title")), byline(runs(r.optJSONObject("subtitle"))), bigThumb(thumbs), isExplicit(r)))
+        mixCard(r.optJSONObject("navigationEndpoint"), text(r.optJSONObject("title")), text(r.optJSONObject("subtitle")), thumbs)?.let { return Item.C(it) }
         return browseCard(r.optJSONObject("navigationEndpoint")?.optJSONObject("browseEndpoint"), text(r.optJSONObject("title")), text(r.optJSONObject("subtitle")), thumbs)?.let { Item.C(it) }
     }
 
@@ -419,17 +434,33 @@ object YtMusic {
         return out.distinctBy { it.optString("videoId") }
     }
 
-    /** Up-next / radio for a video: songs only (see [panelSongs]). */
-    suspend fun next(videoId: String): List<Track> {
-        val d = post("next", JSONObject().put("videoId", videoId).put("playlistId", "RDAMVM$videoId").put("isAudioOnly", true))
-        return panelSongs(d).mapNotNull { r ->
-            val vid = r.optString("videoId")
-            if (vid.isEmpty() || vid == videoId) null else {
+    /**
+     * YouTube Music's radio for a video, as its "Start radio" plays it: songs only (see [panelSongs]),
+     * [pages] pages deep (about fifty songs each).
+     */
+    suspend fun next(videoId: String, pages: Int = 2): List<Track> =
+        watchQueue(JSONObject().put("videoId", videoId).put("playlistId", "RDAMVM$videoId"), pages).filter { it.rawId != videoId }
+
+    /** The songs of a mix or radio playlist ([isMix]), as YouTube Music would queue them. */
+    suspend fun watchPlaylist(playlistId: String, pages: Int = 2): List<Track> = watchQueue(JSONObject().put("playlistId", playlistId), pages)
+
+    private suspend fun watchQueue(body: JSONObject, pages: Int): List<Track> {
+        var d = post("next", body.put("isAudioOnly", true))
+        val out = ArrayList<Track>()
+        for (page in 0 until pages) {
+            out += panelSongs(d).mapNotNull { r ->
+                val vid = r.optString("videoId").ifEmpty { return@mapNotNull null }
                 var b = byline(runs(r.optJSONObject("longBylineText")))
                 if (b.duration == 0) b = b.copy(duration = secs(text(r.optJSONObject("lengthText"))))
                 track(vid, text(r.optJSONObject("title")), b, bigThumb(r.optJSONObject("thumbnail")?.optJSONArray("thumbnails")))
             }
+            if (page == pages - 1) break
+            val token = walk(d).firstNotNullOfOrNull { n ->
+                (n.optJSONObject("nextRadioContinuationData") ?: n.optJSONObject("nextContinuationData"))?.optString("continuation")?.ifEmpty { null }
+            } ?: break
+            d = runCatching { post("next", JSONObject().put("continuation", token).put("isAudioOnly", true)) }.getOrNull() ?: break
         }
+        return out.distinctBy { it.id }
     }
 
     private val songVersions = com.dopdop.bopdop.data.net.TtlCache<String, String>(24 * 3600_000L, 400)
@@ -498,6 +529,11 @@ object YtMusic {
     }
 
     suspend fun collection(kind: CardKind, id: String): Collection {
+        if (kind == CardKind.PLAYLIST && isMix(id)) {
+            val tracks = watchPlaylist(id)
+            return Collection(id = "yt:$id", kind = kind, title = "Mix", subtitle = "YouTube Music",
+                artwork = tracks.firstOrNull()?.artwork?.let { resize(it, 1000) }.orEmpty(), tracks = tracks)
+        }
         val d = browse(if (kind == CardKind.ALBUM) id else "VL$id")
         val hdr = walk(d).firstNotNullOfOrNull { it.optJSONObject("musicResponsiveHeaderRenderer") ?: it.optJSONObject("musicDetailHeaderRenderer") }
         val thumbs = hdr?.let { h -> walk(h.opt("thumbnail") ?: h).firstOrNull { it.has("thumbnails") }?.optJSONArray("thumbnails") }

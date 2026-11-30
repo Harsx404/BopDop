@@ -21,7 +21,7 @@ import java.security.MessageDigest
 /**
  * Scrobbling to Last.fm (or Libre.fm, which speaks the same API).
  *
- * Signing in is Last.fm's web approval: BopDop asks for a token, the user allows BopDop on
+ * Signing in is Last.fm's web approval: Laya asks for a token, the user allows Laya on
  * last.fm in the browser, and the token is traded for a session key. No password passes through
  * the app. Last.fm needs an API key and secret: you create your own at
  * last.fm/api/account/create and paste them in Settings (Libre.fm needs none).
@@ -49,7 +49,7 @@ object LastFm {
 
     private val s get() = LibraryStore.settings
     val endpoint get() = if (s.lastFmLibre) LIBREFM else LASTFM
-    // Your own key from last.fm/api/account/create; BopDop ships none.
+    // Your own key from last.fm/api/account/create; Laya ships none.
     val apiKey get() = s.lastFmKey
     private val secret get() = s.lastFmSecret
 
@@ -88,7 +88,7 @@ object LastFm {
 
     // --- Sign-in ----------------------------------------------------------------------
 
-    /** Step 1: a request token, and the page where the user allows BopDop. */
+    /** Step 1: a request token, and the page where the user allows Laya. */
     suspend fun startAuth(): Pair<String, String> = withContext(Dispatchers.IO) {
         val token = call("auth.getToken", emptyMap(), post = false).getString("token")
         val site = if (s.lastFmLibre) "https://libre.fm/api/auth/" else "https://www.last.fm/api/auth/"
@@ -153,7 +153,7 @@ object LastFm {
         } else {
             val q = all.entries.joinToString("&") { (k, v) -> k + "=" + java.net.URLEncoder.encode(v, "UTF-8") }
             Request.Builder().url("$endpoint?$q")
-        }.header("User-Agent", "BopDop/${BuildConfig.VERSION_NAME}").build()
+        }.header("User-Agent", "Laya/${BuildConfig.VERSION_NAME}").build()
         Http.client.newCall(req).execute().use { r ->
             val o = JSONObject(r.body?.string().orEmpty().ifBlank { "{}" })
             if (o.has("error")) throw java.io.IOException("Last.fm ${o.optInt("error")}: ${o.optString("message")}")

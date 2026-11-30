@@ -157,7 +157,7 @@ fun ShareQrScreen(key: String) {
         }
 
         // --- Stage -------------------------------------------------------------------------
-        BoxWithConstraints(Modifier.fillMaxWidth().height(380.dp)) {
+        Box(Modifier.fillMaxWidth().height(380.dp)) {
             Canvas(
                 Modifier.fillMaxSize().pointerInput(Unit) {
                     detectHorizontalDragGestures(onDragEnd = {
@@ -200,11 +200,11 @@ fun ShareQrScreen(key: String) {
                 card?.let { shareImage(ctx, it.bitmap, req.title, fullLink) } ?: app.toast("Rendering…")
             }
             if (Build.VERSION.SDK_INT >= 29) PillButton("Save", Icons.Rounded.Download, Modifier.weight(1f), filled = false) {
-                card?.let { app.toast(if (saveToGallery(ctx, it.bitmap, req.title)) "Saved to Pictures/BopDop" else "Couldn’t save") }
+                card?.let { app.toast(if (saveToGallery(ctx, it.bitmap, req.title)) "Saved to Pictures/Laya" else "Couldn’t save") }
             }
             PillButton("Link", Icons.Rounded.Link, Modifier.weight(1f), filled = false) {
                 ctx.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain")
-                    .putExtra(Intent.EXTRA_TEXT, "${req.title} on BopDop\n$fullLink"), "Share link"))
+                    .putExtra(Intent.EXTRA_TEXT, "${req.title} on Laya\n$fullLink"), "Share link"))
             }
         }
 
@@ -314,7 +314,7 @@ private fun ThemeSwatch(name: String, t: IsoTheme, selected: Boolean, onClick: (
     }
 }
 
-private fun fileName(title: String) = "bopdop-" + title.lowercase().replace(Regex("[^a-z0-9]+"), "-").trim('-').take(40).ifEmpty { "code" } + ".png"
+private fun fileName(title: String) = "laya-" + title.lowercase().replace(Regex("[^a-z0-9]+"), "-").trim('-').take(40).ifEmpty { "code" } + ".png"
 
 private fun shareImage(ctx: Context, bmp: Bitmap, title: String, link: String) {
     val dir = File(ctx.cacheDir, "share").apply { mkdirs() }
@@ -323,7 +323,7 @@ private fun shareImage(ctx: Context, bmp: Bitmap, title: String, link: String) {
     val uri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.files", f)
     val send = Intent(Intent.ACTION_SEND).setType("image/png")
         .putExtra(Intent.EXTRA_STREAM, uri)
-        .putExtra(Intent.EXTRA_TEXT, "$title on BopDop — scan it in BopDop or open:\n$link")
+        .putExtra(Intent.EXTRA_TEXT, "$title on Laya — scan it in Laya or open:\n$link")
         .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     ctx.startActivity(Intent.createChooser(send, "Share code"))
 }
@@ -333,7 +333,7 @@ private fun saveToGallery(ctx: Context, bmp: Bitmap, title: String): Boolean = r
     val values = ContentValues().apply {
         put(MediaStore.Images.Media.DISPLAY_NAME, fileName(title))
         put(MediaStore.Images.Media.MIME_TYPE, "image/png")
-        put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/BopDop")
+        put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/Laya")
     }
     val uri = ctx.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values) ?: return false
     ctx.contentResolver.openOutputStream(uri)?.use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) } != null

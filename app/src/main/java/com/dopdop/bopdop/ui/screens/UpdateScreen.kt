@@ -67,7 +67,7 @@ fun UpdateScreen() {
         checked = true
     }
     val u = update
-    LargeTitleScaffold(title = "Updates", eyebrow = "BopDop ${BuildConfig.VERSION_NAME} installed", showBack = true) {
+    LargeTitleScaffold(title = "Updates", eyebrow = "Laya ${BuildConfig.VERSION_NAME} installed", showBack = true) {
         item {
             Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp).fillMaxWidth().glassLite(RoundedCornerShape(24.dp), alpha = 0.5f).padding(18.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -82,7 +82,7 @@ fun UpdateScreen() {
                         )
                         Text(
                             if (u != null) "${BuildConfig.VERSION_NAME} → ${u.version}" + (u.sizeBytes.takeIf { it > 0 }?.let { " · ${mb(it)}" } ?: "")
-                            else "BopDop ${BuildConfig.VERSION_NAME}",
+                            else "Laya ${BuildConfig.VERSION_NAME}",
                             style = BopType.Caption, color = Bop.Text2,
                         )
                     }
@@ -97,7 +97,7 @@ fun UpdateScreen() {
                     }
                     InstallState.Installing -> Text("Opening Android's installer… confirm there to finish.", style = BopType.Body, color = Bop.Text2)
                     InstallState.Ready -> Text("Downloaded. Tap Install, then Update on Android's screen to finish.", style = BopType.Body, color = Bop.Text2)
-                    InstallState.NeedsPermission -> Text("Allow \"Install unknown apps\" for BopDop, then come back: the update continues by itself.", style = BopType.Body, color = Bop.Text2)
+                    InstallState.NeedsPermission -> Text("Allow \"Install unknown apps\" for Laya, then come back: the update continues by itself.", style = BopType.Body, color = Bop.Text2)
                     is InstallState.Failed -> Text(s.message, style = BopType.Body, color = Bop.Danger)
                     else -> {}
                 }

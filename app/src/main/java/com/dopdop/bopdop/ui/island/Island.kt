@@ -77,6 +77,7 @@ fun topCutout(rects: List<Rect>, screenWidth: Int): Rect? =
  * centre the island on the camera.
  */
 fun cameraHole(cutout: android.view.DisplayCutout, screenWidth: Int): Rect? {
+    if (Build.VERSION.SDK_INT < 28) return null
     val raw = (if (Build.VERSION.SDK_INT >= 31) cutout.cutoutPath?.let { path ->
         val b = android.graphics.RectF()
         path.computeBounds(b, true)
@@ -254,7 +255,7 @@ private fun Control(icon: androidx.compose.ui.graphics.vector.ImageVector, label
     ) { Icon(icon, label, tint = Color.White, modifier = Modifier.size(size)) }
 }
 
-/** BopDop orange, for the island's progress and bars. */
+/** Laya orange, for the island's progress and bars. */
 private val ISLAND_ACCENT = Color(0xFFFF5A36)
 
 /** Four little equaliser bars that dance while music plays and rest low when paused. */
@@ -263,7 +264,10 @@ private fun Bars(playing: Boolean, modifier: Modifier) {
     val t by produceState(0f, playing) {
         if (!playing) return@produceState
         val start = withInfiniteAnimationFrameMillis { it }
-        while (true) withInfiniteAnimationFrameMillis { value = (it - start) / 1000f }
+        // Drawn over other apps whenever music plays: 20 updates a second are plenty for four bars,
+        // and a third of the redraws of following every frame.
+        var last = 0L
+        while (true) withInfiniteAnimationFrameMillis { if (it - last >= 50) { last = it; value = (it - start) / 1000f } }
     }
     Canvas(modifier) {
         val n = 4

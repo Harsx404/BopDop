@@ -14,7 +14,7 @@ import org.json.JSONObject
 data class AppUpdate(val version: String, val title: String, val notes: String, val apkUrl: String?, val pageUrl: String, val sizeBytes: Long = 0)
 
 /**
- * Looks for a newer BopDop on the project's GitHub releases. The latest release's tag
+ * Looks for a newer Laya on the project's GitHub releases. The latest release's tag
  * ("v1.3.0-beta.1") is compared with the installed version; when it's newer, [available] holds it
  * and the app offers it on Home and in Settings. Checked once per launch, quietly: no network, no
  * nag.
@@ -64,7 +64,7 @@ object Updates {
     private val ABIS = listOf("arm64-v8a", "armeabi-v7a", "x86_64", "x86")
 
     /**
-     * The release asset for this phone: the build for its processor ("BopDop-v1.4.0-arm64-v8a.apk")
+     * The release asset for this phone: the build for its processor ("Laya-v1.4.0-arm64-v8a.apk")
      * when there is one, else the universal APK (the one without a processor in its name).
      */
     internal fun pickApk(assets: List<Pair<String, String>>, deviceAbis: List<String>): String? {

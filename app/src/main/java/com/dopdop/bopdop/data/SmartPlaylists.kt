@@ -53,11 +53,54 @@ object SmartPlaylists {
         val weekSub = listOfNotNull("$minutes min this week", topArtist?.let { "mostly $it" }).joinToString(" · ")
 
         return listOfNotNull(
+            rightNow(s, lib, now, zone),
             SmartPlaylist("week", "Your week", weekSub, weekTracks).takeIf { it.tracks.size >= 3 },
             SmartPlaylist("repeat", "On repeat", "The songs you keep coming back to", ranked(month, 2)).takeIf { it.tracks.size >= 3 },
             SmartPlaylist("forgotten", "Forgotten favourites", "Loved once, not played lately", forgotten).takeIf { it.tracks.size >= 5 },
             SmartPlaylist("night", "Night owl", "What you play after 10 pm", ranked(night, 2)).takeIf { it.tracks.size >= 5 },
         )
+    }
+
+    /**
+     * "Right now": what you tend to play at this hour on this kind of day, learned on the phone from
+     * your own plays. Every play of a song counts toward it by how close its hour was to now (a
+     * smooth window of about an hour and a half either side, wrapping round midnight), whether it
+     * was the same kind of day (weekday or weekend), and how recent it was (fading over weeks).
+     * Likes add a little, recent skips take away, songs from the last three hours rest, and no
+     * artist takes more than three places. Null until there's enough to go on.
+     */
+    internal fun rightNow(s: StatsState, lib: LibraryState, now: Long, zone: ZoneId): SmartPlaylist? {
+        val here = Instant.ofEpochMilli(now).atZone(zone)
+        val hourNow = here.hour + here.minute / 60.0
+        fun weekend(d: java.time.DayOfWeek) = d == java.time.DayOfWeek.SATURDAY || d == java.time.DayOfWeek.SUNDAY
+        val weekendNow = weekend(here.dayOfWeek)
+        val score = HashMap<String, Double>()
+        val recent = HashSet<String>()
+        for (e in s.events) {
+            if (e.at >= now - 3 * 3_600_000L) { recent += e.id; continue }
+            val t = Instant.ofEpochMilli(e.at).atZone(zone)
+            val dh = kotlin.math.abs(t.hour + t.minute / 60.0 - hourNow).let { minOf(it, 24 - it) }
+            val time = kotlin.math.exp(-dh * dh / (2 * 1.5 * 1.5))
+            if (time < 0.05) continue
+            val day = if (weekend(t.dayOfWeek) == weekendNow) 1.0 else 0.6
+            val age = kotlin.math.exp(-(now - e.at).toDouble() / (45 * DAY))
+            score[e.id] = (score[e.id] ?: 0.0) + time * day * age
+        }
+        val liked = lib.liked.mapTo(HashSet()) { it.id }
+        val skips = s.skips.filter { it.at >= now - 30 * DAY }.groupingBy { it.id }.eachCount()
+        val perArtist = HashMap<String, Int>()
+        val tracks = score.entries
+            .map { (id, v) -> id to v * (if (id in liked) 1.3 else 1.0) / (1 + (skips[id] ?: 0)) }
+            .filter { it.second >= 0.15 && it.first !in recent }
+            .sortedByDescending { it.second }
+            .mapNotNull { s.tracks[it.first] }
+            .filter { !lib.isDisliked(it) && it.source != Source.LOCAL }
+            .filter { t -> DailyMixes.primaryArtist(t).let { a -> (perArtist[a] ?: 0).let { n -> perArtist[a] = n + 1; n < 3 } } }
+            .take(SIZE)
+        if (tracks.size < 5) return null
+        val part = when (here.hour) { in 5..11 -> "morning"; in 12..16 -> "afternoon"; in 17..21 -> "evening"; else -> "night" }
+        val dayName = here.dayOfWeek.getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.getDefault())
+        return SmartPlaylist("now", "Right now", "$dayName $part · what you play around this time", tracks)
     }
 
     /** Your most-played songs of the last month (or what you played last), as seeds for Discover. */

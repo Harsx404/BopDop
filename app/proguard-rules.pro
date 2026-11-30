@@ -22,3 +22,10 @@
 
 # ONNX Runtime (vocal isolation) finds its Java classes from native code by name.
 -keep class ai.onnxruntime.** { *; }
+
+# jaudiotagger: tag writing for saved downloads. Desktop-only image/sound classes it mentions are never used on Android.
+-keep class org.jaudiotagger.** { *; }
+-dontwarn java.awt.**
+-dontwarn javax.imageio.**
+-dontwarn javax.swing.**
+-dontwarn javax.sound.**

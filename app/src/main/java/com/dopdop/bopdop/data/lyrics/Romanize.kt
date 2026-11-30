@@ -23,7 +23,9 @@ object Romanize {
     /** Japanese lyrics: hiragana or katakana anywhere in them. */
     fun isJapanese(lines: List<String>) = lines.any { l -> l.any { it in '\u3040'..'\u30FF' } }
 
-    fun line(text: String, japanese: Boolean = false): String {
+    fun line(text0: String, japanese: Boolean = false): String {
+        // Urdu has its own reading (Roman Urdu, with common song words spelled the usual way).
+        val text = if (UrduRoman.isUrdu(text0)) UrduRoman.line(text0) else text0
         val ours = Regex("[\\u0900-\\u097F\\u0A00-\\u0A7F]+").replace(text) { word(it.value) }
         if (!ours.any(::isForeign)) return ours
         return transliterate(ours, japanese) ?: ours
@@ -54,7 +56,7 @@ object Romanize {
     private fun icu(id: String): android.icu.text.Transliterator? =
         if (android.os.Build.VERSION.SDK_INT < 29) null else runCatching { android.icu.text.Transliterator.getInstance(id) }.getOrNull()
 
-    private fun transliterate(text: String, japanese: Boolean): String? = runCatching {
+    private fun transliterate(text: String, japanese: Boolean): String? = if (android.os.Build.VERSION.SDK_INT < 29) null else runCatching {
         val t = (if (japanese) kanaLatin else anyLatin) ?: return null
         // Some scripts come back with doubled spaces around joined marks; tidy them.
         val latin = t.transliterate(text).replace(Regex("\\s+"), " ").trim()

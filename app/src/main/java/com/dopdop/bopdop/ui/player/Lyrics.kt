@@ -13,6 +13,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.material.icons.rounded.Check
 import com.dopdop.bopdop.ui.festive.ThemedIcon as Icon
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.derivedStateOf
 import com.dopdop.bopdop.data.lyrics.LyricsTranslate
 import com.dopdop.bopdop.data.lyrics.Romanize
 import android.os.Build
@@ -26,6 +27,10 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.graphics.BlurEffect
+import androidx.compose.ui.graphics.TileMode
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -59,7 +64,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithContent
@@ -72,7 +76,6 @@ import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
@@ -81,6 +84,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.unit.isSpecified
 import com.dopdop.bopdop.data.MusicRepository
 import com.dopdop.bopdop.data.model.LyricLine
 import com.dopdop.bopdop.data.model.Lyrics
@@ -104,10 +108,26 @@ private sealed interface LyricState {
     data class Ready(val l: Lyrics) : LyricState
 }
 
-private val LyricStyle get() = BopType.Lyric.copy(fontSize = 27.sp, lineHeight = 34.sp, fontWeight = FontWeight(760))
+// Rebuilt only when the app font changes, not on every access.
+private var lyricFrom: androidx.compose.ui.text.TextStyle? = null
+private var lyricStyle = androidx.compose.ui.text.TextStyle.Default
+private val LyricStyle: androidx.compose.ui.text.TextStyle get() {
+    val base = BopType.Lyric
+    if (base !== lyricFrom) { lyricFrom = base; lyricStyle = base.copy(fontSize = 27.sp, lineHeight = 34.sp, fontWeight = FontWeight(760)) }
+    return lyricStyle
+}
 
 /** Tight tracking suits Latin display type but makes Devanagari/Gurmukhi measure wide and wrap early, and breaks joined Arabic letters. */
-internal fun androidx.compose.ui.text.TextStyle.forScript(text: String) = if (Romanize.hasIndic(text) || isRtl(text)) copy(letterSpacing = 0.sp) else this
+internal fun androidx.compose.ui.text.TextStyle.forScript(text: String) = when {
+    // Urdu in Nastaliq, its own style: it slants and stacks, so it needs far more room between lines.
+    com.dopdop.bopdop.data.lyrics.UrduRoman.isUrdu(text) -> copy(
+        fontFamily = com.dopdop.bopdop.ui.theme.Nastaliq, letterSpacing = 0.sp,
+        fontWeight = if ((fontWeight?.weight ?: 400) >= 600) FontWeight(700) else FontWeight(400),
+        lineHeight = if (fontSize.isSpecified) (fontSize.value * 2.1f).sp else lineHeight,
+    )
+    Romanize.hasIndic(text) || isRtl(text) -> copy(letterSpacing = 0.sp)
+    else -> this
+}
 
 /** Urdu, Arabic, Hebrew, Persian…: the first letter with a direction decides. */
 internal fun isRtl(text: String): Boolean {
@@ -215,7 +235,7 @@ fun LyricsView(t: Track, palette: ArtPalette, modifier: Modifier = Modifier, imm
                             onSearch = { app.sheet = com.dopdop.bopdop.ui.Sheet.LyricsSearch(t) }) { selecting = !selecting; selected.clear() }
                     }
                     Box(Modifier.weight(1f)) {
-                        if (s.l.isSynced) SyncedLyrics(s.l.synced, t, main, sub, selecting, selected, toggle)
+                        if (s.l.isSynced) SyncedLyrics(s.l.synced, t, main, sub, selecting, selected, toggle, immersive = immersive && !selecting && !timing)
                         else PlainLyrics(texts, main, sub, "unsynced · drifts with the song", selecting, selected, toggle)
                     }
                     if (selecting) LyricShareBar(selected.size, onCancel = { selecting = false; selected.clear() }) {
@@ -345,7 +365,7 @@ private fun PlainLyrics(
         while (true) {
             delay(900)
             val d = PlayerConnection.duration
-            if (d <= 0 || System.currentTimeMillis() - touchedAt < 5000 || scroll.isScrollInProgress) continue
+            if (d <= 0 || !PlayerConnection.isPlaying.value || System.currentTimeMillis() - touchedAt < 5000 || scroll.isScrollInProgress) continue
             val f = ((PlayerConnection.position.toFloat() / d - 0.08f) / 0.84f).coerceIn(0f, 1f)
             scroll.animateScrollTo((scroll.maxValue * f).toInt(), tween(900))
         }
@@ -395,24 +415,84 @@ private fun rowsOf(lines: List<LyricLine>): List<LyricRow> {
  *   so the block "trails" like a ribbon;
  * - distance blur, past lines dimmer than upcoming ones;
  * - drag to browse, it settles back after a moment; tap any line to jump.
+ *
+ * Kept smooth by keeping per-frame work small: the lyric clock is read only where it's needed (the
+ * line being sung and the instrumental dots), so the list itself recomposes only when the active line
+ * changes; motion, fade, scale and blur all live in each row's graphics layer; lines well off screen
+ * aren't drawn while the lyrics follow the song.
  */
 @Composable
 private fun SyncedLyrics(
     lines: List<LyricLine>, t: Track, main: (Int) -> String, sub: (Int) -> String?,
-    selecting: Boolean, selected: List<Int>, onToggle: (Int) -> Unit,
+    selecting: Boolean, selected: List<Int>, onToggle: (Int) -> Unit, immersive: Boolean = false,
 ) {
     val rows = remember(lines) { rowsOf(lines) }
+    // Full screen: bigger words, and the line being sung sits higher in the middle, for focus.
+    val focus by animateFloatAsState(if (immersive) 1f else 0f, tween(700, easing = androidx.compose.animation.core.FastOutSlowInEasing), label = "lyricFocus")
     val reduce = LocalReduceMotion.current
+    val playing by PlayerConnection.isPlaying.collectAsState()
     // The song's own lyric timing nudge moves everything (see LyricOffsets).
-    val pos by produceState(0L, t.id) {
-        while (true) { androidx.compose.runtime.withFrameMillis { }; value = PlayerConnection.position + 150 + LyricOffsets.of(t.id) }
+    val pos = produceState(0L, t.id, playing) {
+        // The lyrics' own steady clock. The player's reported position is an estimate that gets
+        // corrected in small jumps (and, while moving onto an add-on copy, the muted player seeks to
+        // line up): followed directly, a small step back flicked the highlight to the line above for a
+        // moment. This clock runs at the playback speed, drifts gently toward the reported position,
+        // never steps back, and jumps only for a real seek or skip. Paused, it checks a few times a
+        // second instead of every frame.
+        var clock = -1L
+        var lastFrame = 0L
+        while (true) {
+            if (!playing) {
+                val raw = PlayerConnection.position + 150 + LyricOffsets.of(t.id)
+                if (clock < 0 || kotlin.math.abs(raw - clock) > 40) clock = raw
+                value = clock; lastFrame = 0L
+                delay(200)
+                continue
+            }
+            androidx.compose.runtime.withFrameMillis { now ->
+                val raw = PlayerConnection.position + 150 + LyricOffsets.of(t.id)
+                if (clock < 0 || kotlin.math.abs(raw - clock) > 2_000) clock = raw
+                else {
+                    val dt = if (lastFrame > 0) ((now - lastFrame).coerceIn(0, 100) * com.dopdop.bopdop.data.LibraryStore.settings.playbackSpeed).toLong() else 0L
+                    val ahead = clock + dt
+                    clock = maxOf(clock, ahead + ((raw - ahead) * 0.08f).toLong())
+                }
+                lastFrame = now
+                value = clock
+            }
+        }
     }
-    val active = remember(pos, rows) { rows.indexOfLast { it.start <= pos }.coerceAtLeast(0) }
+    // Derived once for the list, so a line only redraws when these change, not on every frame of the clock.
+    val active by remember(rows) { derivedStateOf { rows.indexOfLast { it.start <= pos.value }.coerceAtLeast(0) } }
+    // The next line, in the half-second before it's sung (it warms up), else -1.
+    val soonIndex by remember(rows) { derivedStateOf { (active + 1).takeIf { rows.getOrNull(it)?.let { r -> r.start - pos.value in 0..500 } == true } ?: -1 } }
     val tops = remember(rows) { mutableStateMapOf<Int, Float>() }
     val user = remember { Animatable(0f) }
     var lastDrag by remember { mutableLongStateOf(0L) }
     var dragging by remember { mutableStateOf(false) }
+    // Browsing (dragging, or not yet settled back): every line sharp and drawn. Read in draw only.
+    val browsing = remember { derivedStateOf { dragging || user.value != 0f } }
     val scope = rememberCoroutineScope()
+    // Each row's direction, worked out once (instrumental dots follow the next sung line's side).
+    val rtlRows = remember(rows, main) {
+        val out = BooleanArray(rows.size)
+        var next: Boolean? = null
+        for (i in rows.indices.reversed()) {
+            val r = rows[i]
+            if (!r.isGap && r.src >= 0) next = isRtl(main(r.src))
+            out[i] = next ?: false
+        }
+        // Dots after the last sung line take its side.
+        val last = out.indices.lastOrNull { !rows[it].isGap }
+        if (last != null) for (i in last + 1 until rows.size) out[i] = out[last]
+        out
+    }
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    // One blur per distance, made once (blurs are only drawn on Android 12+).
+    val blurs = remember(density) {
+        if (Build.VERSION.SDK_INT >= 31) Array(5) { d -> if (d == 0) null else with(density) { (d * 0.7f).dp.toPx() }.let { r -> BlurEffect(r, r, TileMode.Clamp) } }
+        else arrayOfNulls<BlurEffect>(5)
+    }
 
     LaunchedEffect(lastDrag, dragging) {
         if (dragging || lastDrag == 0L) return@LaunchedEffect
@@ -430,7 +510,8 @@ private fun SyncedLyrics(
                 ) { change, d -> change.consume(); scope.launch { user.snapTo(user.value + d) } }
             },
     ) {
-        val anchor = constraints.maxHeight * 0.26f
+        val viewH = constraints.maxHeight.toFloat()
+        val anchor = constraints.maxHeight * (0.26f + 0.08f * focus)
         val target = anchor - (tops[active] ?: 0f)
         Column(
             Modifier.fillMaxWidth().wrapContentHeight(align = Alignment.Top, unbounded = true).padding(horizontal = 24.dp),
@@ -439,30 +520,34 @@ private fun SyncedLyrics(
                 val dist = i - active
                 // Lines below the active one respond a little later — a ribbon, not a slab.
                 val stiffness = if (reduce) 1000f else (230f - dist.coerceIn(0, 8) * 18f)
-                val y by animateFloatAsState(target, spring(dampingRatio = 0.84f, stiffness = stiffness), label = "ly$i")
+                val y = animateFloatAsState(target, spring(dampingRatio = 0.84f, stiffness = stiffness), label = "ly$i")
                 val on = i == active
-                val alpha by animateFloatAsState(
-                    when { on -> 1f; dist < 0 -> 0.32f; else -> (0.55f - dist * 0.06f).coerceAtLeast(0.26f) }, tween(420), label = "la$i",
+                // The next line warms up in the half-second before it's sung, so the eye gets there in time.
+                val soon = i == soonIndex
+                val alpha = animateFloatAsState(
+                    when { on -> 1f; soon -> 0.78f; dist < 0 -> 0.32f; else -> (0.55f - dist * 0.06f).coerceAtLeast(0.26f) }, tween(420), label = "la$i",
                 )
-                val scale by animateFloatAsState(
+                val scale = animateFloatAsState(
                     when { on -> 1f; dist < 0 -> 0.94f; else -> 0.955f },
                     if (reduce) spring(stiffness = 1000f) else spring(dampingRatio = if (on) 0.5f else 0.8f, stiffness = if (on) 320f else 220f), label = "ls$i",
                 )
-                val blur = if (Build.VERSION.SDK_INT >= 31 && !dragging && user.value == 0f && !on) (abs(dist).coerceAtMost(4) * 0.7f).dp else 0.dp
-                // Instrumental dots follow the song's side: the next sung line's direction.
-                val textSrc = if (row.isGap) (rows.drop(i + 1).firstOrNull { !it.isGap } ?: rows.lastOrNull { !it.isGap })?.src else row.src
-                val rtl = textSrc != null && textSrc >= 0 && isRtl(main(textSrc))
+                val blur = if (on) null else blurs[abs(dist).coerceAtMost(4)]
+                // Off screen right now (by where it actually is, moving or not): not drawn, nor blurred.
+                val rtl = rtlRows[i]
                 Box(
                     Modifier
                         .fillMaxWidth()
-                        .onGloballyPositioned { tops[i] = it.positionInParent().y }
+                        // Layout position only (before the layer's own movement), written when it changes.
+                        .onPlaced { val top = it.positionInParent().y; if (tops[i] != top) tops[i] = top }
                         .graphicsLayer {
-                            translationY = y + user.value
-                            scaleX = scale; scaleY = scale
+                            translationY = y.value + user.value
+                            scaleX = scale.value; scaleY = scale.value
                             transformOrigin = TransformOrigin(if (rtl) 1f else 0f, 0.5f)
-                            this.alpha = alpha
+                            val still = !browsing.value
+                            val top = (tops[i] ?: 0f) + y.value + user.value; val off = top + size.height < 0f || top > viewH; this.alpha = if (off) 0f else alpha.value; if (off) { renderEffect = null; clip = false; return@graphicsLayer }
+                            renderEffect = if (still) blur else null
+                            clip = still && blur != null
                         }
-                        .then(if (blur > 0.dp) Modifier.blur(blur) else Modifier)
                         .clip(RoundedCornerShape(16.dp))
                         .background(if (row.src in selected) LyricInk.copy(alpha = 0.18f) else Color.Transparent)
                         .bounceClick(0.98f) {
@@ -472,22 +557,19 @@ private fun SyncedLyrics(
                         .padding(vertical = if (row.isGap) 14.dp else 10.dp),
                 ) {
                     if (row.isGap) Box(Modifier.fillMaxWidth(), contentAlignment = if (rtl) Alignment.CenterEnd else Alignment.CenterStart) {
-                        BreathingDots(active = on, progress = if (on) ((pos - row.start).toFloat() / (row.end - row.start).coerceAtLeast(1)).coerceIn(0f, 1f) else 0f, rtl = rtl)
+                        BreathingDots(active = on, progress = { ((pos.value - row.start).toFloat() / (row.end - row.start).coerceAtLeast(1)).coerceIn(0f, 1f) }, rtl = rtl)
                     }
                     else Column(Modifier.fillMaxWidth().padding(horizontal = if (selecting) 8.dp else 0.dp)) {
                         val text = main(row.src)
-                        val words = lines.getOrNull(row.src)?.words.orEmpty()
-                        Text(
-                            when {
-                                !on || selecting -> AnnotatedString(text)
-                                // Word-timed and shown as written: each word lights up when it's sung.
-                                words.isNotEmpty() && words.joinToString("") { it.text } == text -> karaokeWords(words, pos, row.end, lift = !reduce)
-                                else -> karaoke(text, ((pos - row.start).toFloat() / (row.end - row.start).coerceIn(600, 9000)).coerceIn(0f, 1f), lift = !reduce)
-                            },
-                            style = LyricStyle.forScript(text).aligned(rtl).copy(shadow = if (on) Shadow(LyricGlow.copy(alpha = 0.45f), Offset.Zero, 22f) else null),
-                            color = LyricInk,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
+                        val style = remember(text, rtl, immersive, on, LyricStyle) {
+                            LyricStyle.forScript(text).aligned(rtl).copy(
+                                shadow = if (on) Shadow(LyricGlow.copy(alpha = 0.45f), Offset.Zero, 22f) else null,
+                                // One step up when full screen starts (an animated size would re-measure every line, every frame).
+                                fontSize = LyricStyle.fontSize * (if (immersive) 1.14f else 1f), lineHeight = LyricStyle.lineHeight * (if (immersive) 1.14f else 1f),
+                            )
+                        }
+                        if (on && !selecting) SungLine(text, lines.getOrNull(row.src)?.words.orEmpty(), row, pos, style, lift = !reduce)
+                        else Text(text, style = style, color = LyricInk, modifier = Modifier.fillMaxWidth())
                         sub(row.src)?.let {
                             Text(
                                 it, style = BopType.Headline.copy(fontWeight = FontWeight(560)).forScript(it).aligned(rtl), color = LyricInk.copy(alpha = 0.6f),
@@ -504,6 +586,19 @@ private fun SyncedLyrics(
             Spacer(Modifier.height(420.dp))
         }
     }
+}
+
+/** The line being sung: the only text that follows the clock frame by frame. */
+@Composable
+private fun SungLine(text: String, words: List<LyricWord>, row: LyricRow, pos: androidx.compose.runtime.State<Long>, style: androidx.compose.ui.text.TextStyle, lift: Boolean) {
+    // Word-timed and shown as written: each word lights up when it's sung.
+    val wordTimed = remember(words, text) { words.isNotEmpty() && words.joinToString("") { it.text } == text }
+    val p = pos.value
+    Text(
+        if (wordTimed) karaokeWords(words, p, row.end, lift)
+        else karaoke(text, ((p - row.start).toFloat() / (row.end - row.start).coerceIn(600, 9000)).coerceIn(0f, 1f), lift),
+        style = style, color = LyricInk, modifier = Modifier.fillMaxWidth(),
+    )
 }
 
 /**
@@ -526,9 +621,39 @@ private fun karaokeWords(words: List<LyricWord>, pos: Long, lineEnd: Long, lift:
     words.forEachIndexed { i, w ->
         val end = words.getOrNull(i + 1)?.timeMs ?: minOf(lineEnd, w.timeMs + 1200)
         val p = ((pos - w.timeMs).toFloat() / (end - w.timeMs).coerceAtLeast(120)).coerceIn(0f, 1f)
-        withStyle(sungWord(p, lift)) { append(w.text) }
+        fillWord(w.text, p, lift)
     }
 }
+
+/**
+ * Scripts whose letters stand alone (Latin, Cyrillic, Greek). Devanagari, Arabic, Thai and the like
+ * join letters and marks into one shape; coloured piece by piece they fall apart (च◌ा◌ँद), so those
+ * words light up whole.
+ */
+private fun letterByLetter(word: String): Boolean = word.all { ch ->
+    if (ch.isWhitespace() || !ch.isLetter() && Character.getType(ch) != Character.NON_SPACING_MARK.toInt() && Character.getType(ch) != Character.COMBINING_SPACING_MARK.toInt()) true
+    else when (Character.UnicodeScript.of(ch.code)) {
+        Character.UnicodeScript.LATIN, Character.UnicodeScript.CYRILLIC, Character.UnicodeScript.GREEK -> Character.getType(ch) != Character.NON_SPACING_MARK.toInt()
+        else -> false
+    }
+}
+
+/**
+ * One word at fill [p]: done and not-yet words in one style each, the word being sung lit letter by
+ * letter (a soft edge a couple of letters wide), so the light sweeps through it with the voice.
+ */
+private fun AnnotatedString.Builder.fillWord(word: String, p: Float, lift: Boolean) {
+    if (p <= 0f || p >= 1f || word.length <= 1 || !letterByLetter(word)) { withStyle(sungWord(p, lift)) { append(word) }; return }
+    val letters = word.trimEnd().length.coerceAtLeast(1)
+    val edge = p * (letters + 2) - 1f
+    word.forEachIndexed { k, ch ->
+        val lp = (edge - k).coerceIn(0f, 1f)
+        // Each letter brightens on its own; the word's lift and glow follow the word as a whole.
+        withStyle(sungWord(p, lift).copy(color = sungWord(if (k < letters) lp else p, lift).color)) { append(ch) }
+    }
+}
+
+private val WORD = Regex("\\S+\\s*")
 
 /** Words light up in sequence; the word being sung ramps from dim to full. */
 private fun karaoke(text: String, frac: Float, lift: Boolean): AnnotatedString = buildAnnotatedString {
@@ -536,26 +661,29 @@ private fun karaoke(text: String, frac: Float, lift: Boolean): AnnotatedString =
     // Lines are usually sung a bit faster than their slot — finish the sweep at 85%.
     val sung = (frac / 0.85f).coerceAtMost(1f) * total
     var i = 0
-    Regex("\\S+\\s*").findAll(text).forEach { m ->
+    WORD.findAll(text).forEach { m ->
         val start = m.range.first; val end = m.range.last + 1
         if (start > i) append(text.substring(i, start))
         val p = ((sung - start) / (end - start).coerceAtLeast(1)).coerceIn(0f, 1f)
-        withStyle(sungWord(p, lift)) { append(m.value) }
+        fillWord(m.value, p, lift)
         i = end
     }
     if (i < text.length) append(text.substring(i))
 }
 
-/** Three dots that breathe; during an instrumental gap they fill one by one. */
+/** Three dots that breathe; during an instrumental gap they fill one by one. Only the active set animates. */
 @Composable
-private fun BreathingDots(active: Boolean, modifier: Modifier = Modifier, progress: Float = 0f, rtl: Boolean = false) {
-    val t = rememberInfiniteTransition(label = "dots")
-    val breath by t.animateFloat(0.88f, 1.12f, infiniteRepeatable(tween(1100, easing = LinearEasing), RepeatMode.Reverse), label = "b")
-    Row(modifier.graphicsLayer { val s = if (active) breath else 1f; scaleX = s; scaleY = s; transformOrigin = TransformOrigin(if (rtl) 1f else 0f, 0.5f) }, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+private fun BreathingDots(active: Boolean, modifier: Modifier = Modifier, progress: () -> Float = { 0f }, rtl: Boolean = false) {
+    val breath = if (active) rememberInfiniteTransition(label = "dots")
+        .animateFloat(0.88f, 1.12f, infiniteRepeatable(tween(1100, easing = LinearEasing), RepeatMode.Reverse), label = "b") else null
+    Row(modifier.graphicsLayer { val sc = breath?.value ?: 1f; scaleX = sc; scaleY = sc; transformOrigin = TransformOrigin(if (rtl) 1f else 0f, 0.5f) }, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         // Right-to-left songs fill their dots from the right, like their words.
         (if (rtl) (2 downTo 0) else (0..2)).forEach { k ->
-            val fill = ((progress * 3f) - k).coerceIn(0f, 1f)
-            Box(Modifier.size(13.dp).clip(CircleShape).background(LyricInk.copy(alpha = if (active) 0.35f + 0.65f * fill else 0.3f)))
+            // Read while drawing: the fill moves every frame without recomposing anything.
+            Box(Modifier.size(13.dp).clip(CircleShape).drawBehind {
+                val fill = if (active) ((progress() * 3f) - k).coerceIn(0f, 1f) else 0f
+                drawRect(LyricInk.copy(alpha = if (active) 0.35f + 0.65f * fill else 0.3f))
+            })
         }
     }
 }

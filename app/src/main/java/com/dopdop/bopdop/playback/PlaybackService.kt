@@ -38,6 +38,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -81,6 +82,14 @@ class PlaybackService : MediaLibraryService() {
     private lateinit var precacheSource: CacheDataSource.Factory
     private var precacheJob: kotlinx.coroutines.Job? = null
     private var addonJob: kotlinx.coroutines.Job? = null
+    /** The playing video's SponsorBlock marks, and the ones already skipped (each skipped once). */
+    private var skipFor: String? = null
+    private var skips: List<SkipSegment> = emptyList()
+    private val skipped = HashSet<SkipSegment>()
+    /** Best parts mode: where the playing song's part ends (ms), or null while it's being found. */
+    private var bestEndFor: String? = null
+    private var bestEnd: Long? = null
+    private var highlightJob: kotlinx.coroutines.Job? = null
     private var addonJobFor: String? = null
     private lateinit var crossfader: Crossfader
     private lateinit var island: IslandOverlay
@@ -117,7 +126,7 @@ class PlaybackService : MediaLibraryService() {
         // Our own audio session so the equalizer can sit on it from the first note.
         audioSessionId = androidx.media3.common.util.Util.generateAudioSessionIdV21(this)
         player = buildPlayer(main = true)
-        crossfader = Crossfader(scope) { buildPlayer(main = false) }
+        crossfader = Crossfader(scope, newTail = { buildPlayer(main = false) }, levelerOf = { levelers[it] }, filterOf = { filters[it] })
         crossfader.attach(player)
         LockScreenLyrics(scope) { player }
         scope.launch {
@@ -156,9 +165,11 @@ class PlaybackService : MediaLibraryService() {
         scope.launch {
             var movedFrom: String? = null
             while (isActive) {
+                // Only a playing video needs watching, and then closely; otherwise it sleeps.
+                if (!player.isPlaying) awaitPlaying()
+                val item = player.currentMediaItem
+                if (item?.videoId == null) { delay(1_000); continue }
                 delay(200)
-                val item = player.currentMediaItem ?: continue
-                if (item.videoId == null || !player.isPlaying) continue
                 val dur = player.duration
                 if (dur > 0 && player.currentPosition < dur - 1_000) movedFrom = null
                 if (dur > 0 && player.currentPosition >= dur - 150 && movedFrom != item.mediaId && player.hasNextMediaItem() &&
@@ -168,12 +179,13 @@ class PlaybackService : MediaLibraryService() {
                 }
             }
         }
-        // The island over other apps follows the setting and whether BopDop itself is on screen.
+        // The island over other apps follows the setting and whether Laya itself is on screen.
         island = IslandOverlay(this) { player }
         running = this
         // Widgets show progress; refresh them now and then while music plays.
         scope.launch {
             while (isActive) {
+                awaitPlaying()
                 delay(15_000)
                 if (player.isPlaying) pushWidgets()
             }
@@ -182,6 +194,7 @@ class PlaybackService : MediaLibraryService() {
         // The Live Update's progress bar moves on its own clock; nudge it every few seconds.
         scope.launch {
             while (isActive) {
+                awaitPlaying()
                 delay(5_000)
                 if (player.isPlaying) liveUpdate.update(player.currentMediaItem?.toTrack(), true, player.currentPosition, player.duration)
             }
@@ -194,7 +207,10 @@ class PlaybackService : MediaLibraryService() {
         // Replay: count real listening time, one second at a time.
         scope.launch {
             while (isActive) {
-                delay(1000)
+                // Paused: nothing to count or skip, so no waking up twice a second.
+                if (!player.isPlaying) awaitPlaying()
+                delay(500); tickHighlights()
+                delay(500); tickHighlights()
                 player.currentMediaItem?.let { item ->
                     videoAt = if (item.videoId != null) VideoSpot(player.currentMediaItemIndex, item.mediaId, player.currentPosition, (item.toTrack()?.durationSec ?: 0) * 1000L) else null
                 }
@@ -216,9 +232,11 @@ class PlaybackService : MediaLibraryService() {
             player.playWhenReady = false
         }
         // Saved on every change, and every few seconds while playing so the position is fresh.
+        // (Every 10 s: close enough to resume from, and not writing to storage all the time.)
         scope.launch {
             while (isActive) {
-                delay(2_000)
+                awaitPlaying()
+                delay(10_000)
                 if (player.isPlaying) QueueStore.save(player, PlayerConnection.context.value)
             }
         }
@@ -241,6 +259,76 @@ class PlaybackService : MediaLibraryService() {
      * wrong length and the song failed when it played past it. (ExoPlayer's own playlist preloading
      * would do this, but on Android 15+ it crashes the switch with a LoudnessCodecController error.)
      */
+    /**
+     * Puts [item] at [index] with a source built from scratch. replaceMediaItem keeps the old source
+     * when the new item has the same address, so a broken video merge would stay broken (and the
+     * song got skipped): the new item goes in beside it, takes over at [positionMs] if it was the one
+     * playing, and the old one is removed.
+     */
+    private fun swapFresh(index: Int, item: MediaItem, positionMs: Long? = null) {
+        if (index !in 0 until player.mediaItemCount) return
+        val playing = index == player.currentMediaItemIndex
+        player.addMediaItem(index + 1, item)
+        if (playing) player.seekTo(index + 1, positionMs ?: player.currentPosition)
+        player.removeMediaItem(index)
+    }
+
+    /**
+     * For the song now playing: its SponsorBlock marks when its sound is the video's own (Video mode
+     * with the video's audio; a song's own stream, Hi-Res or FLAC, has nothing in it to skip); and in
+     * Best parts mode, a jump to its best part, worked out on the file that's playing.
+     */
+    private fun prepareHighlights() {
+        highlightJob?.cancel()
+        val item = player.currentMediaItem ?: return
+        val id = item.mediaId
+        skipped.clear(); skips = emptyList(); skipFor = null
+        bestEnd = null; bestEndFor = null
+        highlightJob = scope.launch {
+            val vid = item.videoId
+            if (vid != null && LibraryStore.settings.skipInVideos) {
+                skips = SponsorBlock.segments(vid); skipFor = id
+            }
+            val s = LibraryStore.settings
+            val t = item.toTrack() ?: return@launch
+            if (!s.bestParts || vid != null || t.isPodcast) return@launch
+            // Wait for the file's own length (Hi-Res and FLAC differ from the video's).
+            var waited = 0
+            while ((player.duration == C.TIME_UNSET || player.currentMediaItem?.mediaId != id) && waited++ < 50) kotlinx.coroutines.delay(100)
+            if (player.currentMediaItem?.mediaId != id) return@launch
+            val dur = player.duration.takeIf { it != C.TIME_UNSET } ?: return@launch
+            if (dur < 60_000) return@launch   // a short track is its own best part
+            val start = BestPart.of(t, dur)
+            if (player.currentMediaItem?.mediaId != id) return@launch
+            if (player.currentPosition < start - 3_000) player.seekTo(start)
+            bestEnd = start + s.bestPartSec * 1000L; bestEndFor = id
+        }
+    }
+
+    /** Called twice a second: SponsorBlock skips, and moving on when a best part is done. */
+    private fun tickHighlights() {
+        val item = player.currentMediaItem ?: return
+        if (!player.isPlaying) return
+        val pos = player.currentPosition
+        if (skipFor == item.mediaId) {
+            val kinds = LibraryStore.settings.skipKinds.ifEmpty { SponsorBlock.DEFAULTS }
+            skips.firstOrNull { it !in skipped && it.category in kinds && pos >= it.startMs && pos < it.endMs - 500 }?.let { seg ->
+                skipped += seg
+                player.seekTo(seg.endMs)
+                PlayerConnection.toast("Skipped " + (SponsorBlock.KINDS.firstOrNull { it.first == seg.category }?.second?.lowercase()?.removeSuffix("s") ?: "a segment"))
+            }
+        }
+        val end = bestEnd
+        if (end != null && bestEndFor == item.mediaId && LibraryStore.settings.bestParts && pos >= end && player.hasNextMediaItem()) {
+            bestEnd = null
+            // A short fade, so one best part runs into the next rather than being cut.
+            scope.launch {
+                for (i in 10 downTo 0) { player.volume = i / 10f; kotlinx.coroutines.delay(40) }
+                player.seekToNextMediaItem(); player.volume = 1f
+            }
+        }
+    }
+
     private fun precacheNext() {
         precacheJob?.cancel()
         val p = player
@@ -307,11 +395,16 @@ class PlaybackService : MediaLibraryService() {
      * The main player owns audio focus, the notification and the queue. Tail players (Automix's
      * outgoing song) share its audio session so the equalizer shapes both, and never take focus.
      */
+    /** Each player's leveller, so Automix's tail can start from the main player's gain. */
+    private val levelers = java.util.WeakHashMap<ExoPlayer, Leveler>()
+    private val filters = java.util.WeakHashMap<ExoPlayer, MixFilter>()
+
     private fun buildPlayer(main: Boolean): ExoPlayer {
         val float = LibraryStore.settings.floatOutput
         val leveler = Leveler()
         val splitter = VocalSplitter()
         val reverb = LofiReverb()
+        val filter = MixFilter()
         if (main) AudioPipeline.leveler = leveler
         val renderers = object : DefaultRenderersFactory(this) {
             override fun buildAudioSink(context: android.content.Context, enableFloatOutput: Boolean, enableAudioTrackPlaybackParams: Boolean): AudioSink =
@@ -320,7 +413,7 @@ class PlaybackService : MediaLibraryService() {
                     // processor chain instead, it waits for the chain to drain, which with vocal
                     // isolation's read-ahead can take half a minute.
                     .setEnableAudioTrackPlaybackParams(true)
-                    .setAudioProcessorChain(OutputChain(splitter, leveler, reverb, float))
+                    .setAudioProcessorChain(OutputChain(splitter, leveler, reverb, filter, float))
                     .build()
         }
         return ExoPlayer.Builder(this, renderers)
@@ -330,6 +423,7 @@ class PlaybackService : MediaLibraryService() {
             .setWakeMode(if (main) C.WAKE_MODE_NETWORK else C.WAKE_MODE_NONE)
             .build()
             .also {
+                levelers[it] = leveler; filters[it] = filter
                 it.setAudioSessionId(audioSessionId)
                 it.skipSilenceEnabled = LibraryStore.settings.skipSilence
                 LibraryStore.settings.speedAndPitch.let { (speed, pitch) -> it.playbackParameters = androidx.media3.common.PlaybackParameters(speed, pitch) }
@@ -348,9 +442,38 @@ class PlaybackService : MediaLibraryService() {
      * the result is converted to float last, so every stage keeps working and the AudioTrack runs in
      * float whatever the decoder emits (Android's own AAC/Opus decoders ignore float requests).
      */
-    private class OutputChain(splitter: VocalSplitter, leveler: Leveler, reverb: LofiReverb, float: Boolean) : DefaultAudioSink.AudioProcessorChain {
-        private val inner = DefaultAudioSink.DefaultAudioProcessorChain(splitter, leveler, reverb)
-        private val processors = inner.audioProcessors + listOfNotNull(if (float) ToFloatPcmAudioProcessor() else null)
+    /**
+     * Speed and pitch, as before, plus one steady output rate: 44.1 kHz and 48 kHz songs both come out
+     * at 48 kHz. Moving between songs of different rates (JioSaavn is 44.1, YouTube's Opus 48) used to
+     * rebuild Android's audio output, a short silent cut at every such change. Hi-Res (above 48 kHz)
+     * keeps its own rate, and bit-perfect output is left alone.
+     */
+    private class SteadyRate : androidx.media3.common.audio.AudioProcessor {
+        private val sonic = androidx.media3.common.audio.SonicAudioProcessor()
+        /** Whether the last configure took the format. Sonic keeps reporting its previous setup as
+         *  active, so a 48 kHz format after a 44.1 kHz song would claim active with no format. */
+        private var steady = false
+        override fun configure(inputAudioFormat: androidx.media3.common.audio.AudioProcessor.AudioFormat): androidx.media3.common.audio.AudioProcessor.AudioFormat {
+            steady = inputAudioFormat.sampleRate in 44_100 until 48_000 && BitPerfect.active.value == null
+            if (!steady) return androidx.media3.common.audio.AudioProcessor.AudioFormat.NOT_SET   // inactive: passes straight through
+            sonic.setOutputSampleRateHz(48_000)
+            return sonic.configure(inputAudioFormat)
+        }
+        override fun isActive() = steady && sonic.isActive
+        override fun queueInput(inputBuffer: java.nio.ByteBuffer) = sonic.queueInput(inputBuffer)
+        override fun queueEndOfStream() = sonic.queueEndOfStream()
+        override fun getOutput(): java.nio.ByteBuffer = sonic.output
+        override fun isEnded() = sonic.isEnded
+        // Both overloads: Media3 rejects a processor without the one it calls, and R8 drops unused ones.
+        @Suppress("DEPRECATION") override fun flush() = sonic.flush(androidx.media3.common.audio.AudioProcessor.StreamMetadata.DEFAULT)
+        override fun flush(streamMetadata: androidx.media3.common.audio.AudioProcessor.StreamMetadata) = sonic.flush(streamMetadata)
+        override fun reset() = sonic.reset()
+    }
+
+    private class OutputChain(splitter: VocalSplitter, leveler: Leveler, reverb: LofiReverb, filter: MixFilter, float: Boolean) : DefaultAudioSink.AudioProcessorChain {
+        private val inner = DefaultAudioSink.DefaultAudioProcessorChain(splitter, leveler, reverb, filter)
+        // The Wi-Fi tap sits after everything the host hears (EQ, levelling, speed), before float output.
+        private val processors = inner.audioProcessors + listOfNotNull(SteadyRate(), WifiTap(), if (float) ToFloatPcmAudioProcessor() else null)
         override fun getAudioProcessors(): Array<androidx.media3.common.audio.AudioProcessor> = processors
         override fun applyPlaybackParameters(playbackParameters: androidx.media3.common.PlaybackParameters) = inner.applyPlaybackParameters(playbackParameters)
         override fun applySkipSilenceEnabled(skipSilenceEnabled: Boolean) = inner.applySkipSilenceEnabled(skipSilenceEnabled)
@@ -395,6 +518,7 @@ class PlaybackService : MediaLibraryService() {
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
             precacheNext()
             lookUpAddons()
+            prepareHighlights()
             val was = videoAt
             if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO && was != null && was.songMs > 0 && was.positionMs < was.songMs - 8_000) {
                 // The picture ran out (or its source ended early), not the song: carry on with the song's audio.
@@ -402,14 +526,14 @@ class PlaybackService : MediaLibraryService() {
                 if (prev.mediaId == was.id) prev.toTrack()?.let { t ->
                     Log.w("PlaybackService", "video item $was ended early; back to its audio")
                     videoAt = null
-                    player.replaceMediaItem(was.index, t.toMediaItem())
-                    player.seekTo(was.index, was.positionMs)
+                    swapFresh(was.index, t.toMediaItem(), was.positionMs)
                     PlayerConnection.onVideoFailure(was.id)
                     return
                 }
             }
             if (mediaItem?.videoId == null) videoAt = null
-            if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED &&
+            // The same song again after its item was swapped (video off, add-on copy): not a new play.
+            if ((reason == Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED || reason == Player.MEDIA_ITEM_TRANSITION_REASON_SEEK) &&
                 mediaItem?.mediaId == lastTrackId) return
             lastTrackId = mediaItem?.mediaId
             mediaItem?.toTrack()?.let(LibraryStore::recordPlay)
@@ -442,7 +566,7 @@ class PlaybackService : MediaLibraryService() {
                 for (i in 0 until player.mediaItemCount) {
                     val item = player.getMediaItemAt(i)
                     if (i != player.currentMediaItemIndex && item.videoId != null) {
-                        item.toTrack()?.let { player.replaceMediaItem(i, it.toMediaItem()) }
+                        item.toTrack()?.let { swapFresh(i, it.toMediaItem()) }
                     }
                 }
             }
@@ -467,8 +591,7 @@ class PlaybackService : MediaLibraryService() {
                 val index = player.currentMediaItemIndex
                 val position = player.currentPosition.coerceAtLeast(0)
                 item.toTrack()?.let {
-                    player.replaceMediaItem(index, it.toMediaItem())
-                    player.seekTo(index, position)
+                    swapFresh(index, it.toMediaItem(), position)
                     player.prepare()
                     return
                 }
@@ -483,9 +606,10 @@ class PlaybackService : MediaLibraryService() {
                 val songMs = (item.toTrack()?.durationSec ?: 0) * 1000L
                 val position = player.currentPosition.let { if (songMs > 0) it.coerceIn(0, songMs - 1000) else it.coerceAtLeast(0) }
                 item.toTrack()?.let {
-                    player.replaceMediaItem(index, it.toMediaItem())
-                    player.seekTo(index, position)
+                    android.util.Log.w("PlaybackService", "video for $id failed (${error.cause?.javaClass?.simpleName}); the song carries on alone")
+                    swapFresh(index, it.toMediaItem(), position)
                     player.prepare()
+                    player.play()
                     PlayerConnection.onVideoFailure(id)
                     return
                 }
@@ -518,10 +642,15 @@ class PlaybackService : MediaLibraryService() {
         }
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
+            playing.value = isPlaying
             if (!isPlaying) QueueStore.save(player, PlayerConnection.context.value)
             if (isPlaying) player.currentMediaItem?.mediaId?.let(retried::remove)
         }
     }
+
+    /** Whether the main player is playing, for the background loops to sleep on while it isn't. */
+    private val playing = kotlinx.coroutines.flow.MutableStateFlow(false)
+    private suspend fun awaitPlaying() { playing.first { it } }
 
     /** Autoplay: when the queue is about to run dry, append related tracks. */
     private fun maybeExtendQueue() {

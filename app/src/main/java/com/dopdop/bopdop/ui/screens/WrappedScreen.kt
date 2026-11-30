@@ -133,7 +133,7 @@ fun WrappedScreen() {
                     cards[p](range)
                 }
             }
-            Text("BopDop Replay", style = BopType.Caption.copy(fontWeight = FontWeight(700)), color = Color.White.copy(alpha = 0.6f),
+            Text("Laya Replay", style = BopType.Caption.copy(fontWeight = FontWeight(700)), color = Color.White.copy(alpha = 0.6f),
                 modifier = Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.navigationBars).padding(bottom = 22.dp))
         }
         // Story chrome stays out of shared images.
@@ -158,7 +158,7 @@ fun WrappedScreen() {
                     Spacer(Modifier.weight(1f))
                 }
                 RoundIcon(Icons.Rounded.IosShare, "Share card") {
-                    scope.launch { shareBitmap(ctx, layer.toImageBitmap().asAndroidBitmap(), "replay-${page + 1}", "My BopDop Replay", "Share your Replay") }
+                    scope.launch { shareBitmap(ctx, layer.toImageBitmap().asAndroidBitmap(), "replay-${page + 1}", "My Laya Replay", "Share your Replay") }
                 }
                 Spacer(Modifier.width(10.dp))
                 RoundIcon(Icons.Rounded.Close, "Close") { app.nav.popBackStack() }

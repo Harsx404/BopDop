@@ -85,7 +85,7 @@ private val SPOTIFY_HOSTS = listOf("spotify.com", "scdn.co", "spotifycdn.com", "
 /**
  * Spotify's own login page in a WebView (password, Google, Facebook or Apple). When it lands on
  * open.spotify.com signed in, the `sp_dc` session cookie is kept and the page closes; the password
- * never passes through BopDop.
+ * never passes through Laya.
  */
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
@@ -159,7 +159,7 @@ fun SpotifyLoginScreen() {
             )
         }
         Text(
-            "You sign in on Spotify's own page. BopDop keeps only the session on this phone, never your password.",
+            "You sign in on Spotify's own page. Laya keeps only the session on this phone, never your password.",
             style = BopType.Caption, color = Bop.Text3, textAlign = TextAlign.Center,
             modifier = Modifier.fillMaxWidth().padding(horizontal = 28.dp, vertical = 8.dp).windowInsetsPadding(WindowInsets.navigationBars),
         )
@@ -193,7 +193,7 @@ fun SpotifyLibraryScreen() {
     }
 }
 
-/** "Import my playlists": your own playlists and Liked Songs into BopDop's library, with live progress. */
+/** "Import my playlists": your own playlists and Liked Songs into Laya's library, with live progress. */
 @Composable
 private fun ImportCard(mine: List<SpotifyPlaylist>) {
     val app = LocalApp.current

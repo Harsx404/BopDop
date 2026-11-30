@@ -65,7 +65,7 @@ object QrArt {
             drawGroundShadow(c, stage.width(), stage.height(), 46)
             iso.draw(c, stage.width(), stage.height(), tilt = 1f, yawDeg = 45f, pitchDeg = pitch)
             c.restore()
-            footer(ctx, c, w, h.toFloat(), "Scan with BopDop", "Library  ›  Scan a code")
+            footer(ctx, c, w, h.toFloat(), "Scan with Laya", "Library  ›  Scan a code")
             if (IsoQr.scans(bmp, link)) return ShareCard(bmp, true, pitch)
             bmp.recycle()
         }
@@ -85,7 +85,7 @@ object QrArt {
         c2.save(); c2.translate(plate.left + inset, plate.top + inset)
         flat.draw(c2, plate.width() - 2 * inset, plate.height() - 2 * inset, tilt = 0f, yawDeg = 0f)
         c2.restore()
-        footer(ctx, c2, w, h.toFloat(), "Scan the small code with BopDop", "Library  ›  Scan a code")
+        footer(ctx, c2, w, h.toFloat(), "Scan the small code with Laya", "Library  ›  Scan a code")
         return ShareCard(bmp2, false, 56f)
     }
 
@@ -141,7 +141,7 @@ object QrArt {
         c.drawText(line2, w / 2, h - w * 0.085f, b)
         // Wordmark pill
         val brand = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x6615161B; textSize = w * 0.026f; typeface = Typeface.create(f, Typeface.BOLD); textAlign = Paint.Align.CENTER; letterSpacing = 0.2f }
-        c.drawText("BOPDOP", w / 2, h - w * 0.035f, brand)
+        c.drawText("LAYA", w / 2, h - w * 0.035f, brand)
     }
 
     fun drawBitmapRounded(c: Canvas, b: Bitmap, dst: RectF, radius: Float) {

@@ -1,6 +1,6 @@
-# Releasing BopDop
+# Releasing Laya
 
-Every BopDop APK must be signed with the same key, or Android refuses to update one with another
+Every Laya APK must be signed with the same key, or Android refuses to update one with another
 (the in-app updater included). The key is `release.keystore` in the project folder; it is in
 `.gitignore` and must never be committed. Keep a copy somewhere safe: losing it means every user
 has to uninstall to get the next version.
@@ -33,5 +33,5 @@ Without them the workflow stops instead of publishing an APK nobody can update t
 
 ## Last.fm
 
-BopDop ships no Last.fm key. Each user creates their own at last.fm/api/account/create and pastes
+Laya ships no Last.fm key. Each user creates their own at last.fm/api/account/create and pastes
 it in Settings › Scrobbling › Last.fm. Libre.fm needs none.

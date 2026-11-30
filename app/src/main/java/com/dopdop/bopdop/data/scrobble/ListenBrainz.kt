@@ -112,8 +112,8 @@ object ListenBrainz {
 
     internal fun metadata(t: Track): JSONObject {
         val info = JSONObject()
-            .put("media_player", "BopDop")
-            .put("submission_client", "BopDop")
+            .put("media_player", "Laya")
+            .put("submission_client", "Laya")
             .put("submission_client_version", BuildConfig.VERSION_NAME)
         if (t.durationSec > 0) info.put("duration_ms", t.durationSec * 1000L)
         when (t.source) {

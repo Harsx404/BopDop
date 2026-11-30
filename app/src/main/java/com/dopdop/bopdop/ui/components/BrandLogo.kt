@@ -15,7 +15,7 @@ import androidx.compose.ui.unit.Dp
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 
-/** A service BopDop connects to, and where its real logo comes from. */
+/** A service Laya connects to, and where its real logo comes from. */
 enum class Brand(val label: String, val domain: String, val simpleIcon: String? = null, val color: String? = null) {
     SPOTIFY("Spotify", "spotify.com", "spotify", "1ED760"),
     YOUTUBE_MUSIC("YouTube Music", "music.youtube.com", "youtubemusic", "FF0000"),

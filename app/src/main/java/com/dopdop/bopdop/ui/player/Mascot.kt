@@ -59,13 +59,23 @@ private val SHINOBI_SLEEP = listOf(R.drawable.shinobi_sleep_0, R.drawable.shinob
 internal fun rememberMascotFrames(mascot: Mascot = Mascot.BUNNY): MascotFrames {
     val res = LocalContext.current.resources
     val chosen = mascot.forFestival(com.dopdop.bopdop.ui.festive.LocalFestive.current.festival)
-    return remember(res, chosen) {
+    // Seasonal follows an applied theme pack's own mascot, when it has one.
+    val packSheet = if (mascot == Mascot.SEASONAL) com.dopdop.bopdop.ui.theme.Bop.pack?.mascotFile() else null
+    return remember(res, chosen, packSheet?.path) {
         fun load(ids: List<Int>) = ids.map { ImageBitmap.imageResource(res, it) }
         fun sheet(id: Int): MascotFrames {
             val bitmap = android.graphics.BitmapFactory.decodeResource(res, id, android.graphics.BitmapFactory.Options().apply { inScaled = false })
             require(bitmap.width == 256 && bitmap.height == 256) { "Festival sprites require a 4x4 grid of 64px cells" }
             val cells = (0..15).map { android.graphics.Bitmap.createBitmap(bitmap, it % 4 * 64, it / 4 * 64, 64, 64).asImageBitmap() }
             return MascotFrames(cells.take(8), cells.drop(8), 0.1f, 4, 0.16f, 0.4f, pixel = true, gridCell = 64)
+        }
+        packSheet?.let { f ->
+            android.graphics.BitmapFactory.decodeFile(f.path, android.graphics.BitmapFactory.Options().apply { inScaled = false })
+                ?.takeIf { it.width == 256 && it.height == 256 }
+                ?.let { bitmap ->
+                    val cells = (0..15).map { android.graphics.Bitmap.createBitmap(bitmap, it % 4 * 64, it / 4 * 64, 64, 64).asImageBitmap() }
+                    return@remember MascotFrames(cells.take(8), cells.drop(8), 0.1f, 4, 0.16f, 0.4f, pixel = true, gridCell = 64)
+                }
         }
         when (chosen) {
             Mascot.WISP -> sheet(R.drawable.halloween_wisp)

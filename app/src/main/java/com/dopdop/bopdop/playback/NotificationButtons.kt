@@ -64,5 +64,5 @@ internal object NotificationButtons {
             .build()
     }
 
-    fun result(ok: Boolean) = SessionResult(if (ok) SessionResult.RESULT_SUCCESS else SessionResult.RESULT_ERROR_NOT_SUPPORTED)
+    fun result(ok: Boolean) = SessionResult(if (ok) SessionResult.RESULT_SUCCESS else androidx.media3.session.SessionError.ERROR_NOT_SUPPORTED)
 }

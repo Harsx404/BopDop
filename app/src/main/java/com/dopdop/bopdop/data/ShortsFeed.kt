@@ -47,6 +47,7 @@ class ShortsFeed(
     private val taggedFor: suspend (List<String>) -> List<ShortClip> = YtShorts::forTags,
     private val lovedSongs: () -> List<Track> = { LibraryStore.state.value.let { (it.liked + it.history).distinctBy { t -> t.id } } },
     private val preferences: () -> ShortsHistoryState = { ShortsStore.state.value },
+    private val artists: () -> Set<String> = { runCatching { ShortsTaste.libraryArtists() }.getOrDefault(emptySet()) },
     /** The song a Short's own sound uses, if it's a real song (null, or not [ShortSong.tagged], when it isn't). */
     private val soundSong: suspend (ShortClip) -> ShortSong? = { ShortsSongs.of(it, null) },
 ) {
@@ -54,7 +55,8 @@ class ShortsFeed(
     /** The full song each Short's own sound turned out to be (or a suggestion), looked up as they come on screen. */
     val songs = mutableStateMapOf<String, ShortSong>()
 
-    private val opening = ShortsTaste(preferences()).let { t -> t.rank(first.filterNot { c -> t.hidden(c.id) }.ifEmpty { first }, random) }
+    private fun taste() = ShortsTaste(preferences(), artists = artists())
+    private val opening = taste().let { t -> t.rank(first.filterNot { c -> t.hidden(c.id) }.ifEmpty { first }, random) }
     private val seedLeft = ArrayDeque(opening.drop(SEED_FIRST))
     private val upcoming = ArrayDeque<Track>()
     private val loved = ArrayDeque<Track>()
@@ -85,11 +87,11 @@ class ShortsFeed(
     suspend fun onPage(page: Int) {
         lock.withLock {
             val start = (page + 1).coerceAtMost(items.size)
-            reorder(start, ShortsTaste(preferences()))
+            reorder(start, taste())
             var attempts = 0
             while (items.size - 1 - page < AHEAD && attempts++ < MAX_TRIES) {
                 val before = items.size
-                val taste = ShortsTaste(preferences())
+                val taste = taste()
                 val draw = taste.sourceDraw(SOURCES, random)
                 // Best source first, falling back down the list when one comes back empty.
                 for (src in SOURCES.sortedByDescending { draw[it] }) {
@@ -165,7 +167,9 @@ class ShortsFeed(
     /** Upcoming Shorts by score, then spread so neither a topic nor a song shows twice in a row. */
     private fun reorder(start: Int, taste: ShortsTaste) {
         if (start >= items.size) return
-        val pool = items.drop(start).sortedByDescending { taste.score(it.clip) }.toMutableList()
+        // Fatigue: a topic that's already come up a lot in this sitting gives way to others.
+        val shownTopics = items.take(start).takeLast(12).mapNotNull { primaryTopic(it.clip) }.groupingBy { it }.eachCount()
+        val pool = items.drop(start).sortedByDescending { taste.score(it.clip) - .35 * (shownTopics[primaryTopic(it.clip)] ?: 0) }.toMutableList()
         val out = ArrayList<FeedShort>(pool.size)
         var prev = items.getOrNull(start - 1)
         while (pool.isNotEmpty()) {

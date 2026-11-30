@@ -8,6 +8,7 @@ import com.dopdop.bopdop.data.model.Track
 import com.dopdop.bopdop.data.net.Http
 import com.dopdop.bopdop.data.net.TtlCache
 import com.dopdop.bopdop.data.ytm.YtMusic
+import kotlinx.coroutines.async
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.URLEncoder
@@ -19,13 +20,15 @@ import java.net.URLEncoder
  *  3. LRCLIB — time-synced, one search call per song (it rate-limits hard);
  *  4. YouTube Music — LyricFind text;
  *  5. JioSaavn — its own lyric sheets for Saavn tracks.
+ * NetEase (often timed word by word) and KuGou (line-timed) fill in between; every source can also be
+ * picked by hand for a song from "Find other lyrics" (see [options]).
  * A timed source always wins over plain text from an earlier one.
  */
 object LyricsApi {
     private const val TAG = "Lyrics"
     private val cache = TtlCache<String, Lyrics>(60 * 60_000L, 120)
     private val misses = TtlCache<String, Boolean>(30 * 60_000L, 300)
-    private val headers = mapOf("User-Agent" to "BopDop/1.0 (https://github.com/Harsx404)")
+    private val headers = mapOf("User-Agent" to "Laya/1.0 (https://github.com/Harsx404)")
 
     /** Strip "(From …)", "[…]", "feat.", " - Movie | …" decorations common on Indian releases. */
     fun cleanTitle(s: String) = s.replace(Regex("\\(.*?\\)|\\[.*?]"), " ")
@@ -78,7 +81,10 @@ object LyricsApi {
         val vid = runCatching { videoIdFor(t) }.getOrNull()
         val timed = if (red?.isWordSynced == true) null else vid?.let { v -> runCatching { YtMusic.timedLyrics(v) }.onFailure { Log.w(TAG, "ytm timed: ${it.message}") }.getOrNull() }
             ?.let { lines -> Lyrics(lines.map { (s, _, text) -> LyricLine(s, text) }, null) }
+        // NetEase times many songs word by word (its "yrc"), Bollywood included.
+        val netease = if (red?.isWordSynced == true) null else runCatching { netease(t) }.onFailure { Log.w(TAG, "netease: ${it.message}") }.getOrNull()
         val result = red?.takeIf { it.isWordSynced }
+            ?: netease?.takeIf { it.isWordSynced }
             ?: timed
             // 2) lrc.red line-timed.
             ?: red?.takeIf { it.isSynced }
@@ -86,10 +92,12 @@ object LyricsApi {
             ?: runCatching { lrclib(t) }.onFailure { Log.w(TAG, "lrclib: ${it.message}") }.getOrNull()?.let { l ->
                 if (l.isSynced) l else (red ?: vid?.let { runCatching { YtMusic.lyrics(it) }.getOrNull() }?.let { Lyrics(emptyList(), it) } ?: l)
             }
+            ?: netease?.takeIf { it.isSynced }
+            ?: runCatching { kugou(t) }.onFailure { Log.w(TAG, "kugou: ${it.message}") }.getOrNull()
             ?: red
             ?: vid?.let { runCatching { YtMusic.lyrics(it) }.getOrNull() }?.let { Lyrics(emptyList(), it) }
             ?: runCatching { saavn(t) }.getOrNull()
-        if (result == null) misses.put(t.id, true) else cache.put(t.id, result)
+        if (result == null) misses.put(t.id, true) else { cache.put(t.id, result); LyricsIndex.remember(t, result) }
         return result
     }
 
@@ -162,6 +170,69 @@ object LyricsApi {
             norm(cleanTitle(it.title)).let { a -> val b = norm(cleanTitle(t.title)); a.contains(b) || b.contains(a) } &&
                 (t.durationSec <= 0 || it.durationSec <= 0 || kotlin.math.abs(it.durationSec - t.durationSec) <= 6)
         }?.rawId
+
+    /** One source's lyrics for a song, for the picker in "Find other lyrics". */
+    data class SourceLyrics(val source: String, val lyrics: Lyrics)
+
+    /** Every source's lyrics for [t], asked at once; word-timed first, then line-timed, then plain. */
+    suspend fun options(t: Track): List<SourceLyrics> = kotlinx.coroutines.coroutineScope {
+        val vid = runCatching { videoIdFor(t) }.getOrNull()
+        fun a(name: String, f: suspend () -> Lyrics?) = async { runCatching { f() }.getOrNull()?.let { SourceLyrics(name, it) } }
+        listOf(
+            a("lrc.red") { lrcRed(t) }, a("NetEase") { netease(t) }, a("KuGou") { kugou(t) }, a("LRCLIB") { lrclib(t) },
+            a("YouTube Music") { vid?.let { v -> YtMusic.timedLyrics(v)?.let { l -> Lyrics(l.map { (s, _, x) -> LyricLine(s, x) }, null) } ?: YtMusic.lyrics(v)?.let { Lyrics(emptyList(), it) } } },
+            a("JioSaavn") { saavn(t) },
+        ).mapNotNull { it.await() }.filter { it.lyrics.isSynced || !it.lyrics.plain.isNullOrBlank() }
+            .sortedByDescending { if (it.lyrics.isWordSynced) 2 else if (it.lyrics.isSynced) 1 else 0 }
+    }
+
+    /** Credit lines NetEase and KuGou put first ("作词 : …", composer/lyricist), not sung. */
+    private val CREDIT = Regex("^(\\p{IsHan}|\\s)*\\s*[:：]")
+
+    /** NetEase Cloud Music: its word-timed "yrc" when it has one, else its LRC. */
+    private suspend fun netease(t: Track): Lyrics? {
+        val title = cleanTitle(t.title).ifEmpty { return null }
+        val lead = t.artist.split(',', '&').first().trim()
+        val ua = mapOf("User-Agent" to "Mozilla/5.0")
+        val songs = JSONObject(Http.getText("https://music.163.com/api/search/get?s=${enc("$title $lead")}&type=1&limit=8", ua))
+            .optJSONObject("result")?.optJSONArray("songs") ?: return null
+        val best = (0 until songs.length()).mapNotNull { songs.optJSONObject(it) }.map { o ->
+            val artists = o.optJSONArray("artists")?.let { a -> (0 until a.length()).joinToString(", ") { a.optJSONObject(it)?.optString("name").orEmpty() } }.orEmpty()
+            o to matchScore(t, o.optString("name"), artists, o.optLong("duration") .toInt() / 1000)
+        }.filter { it.second >= 4.0 }.maxByOrNull { it.second }?.first ?: return null
+        val o = JSONObject(Http.getText("https://music.163.com/api/song/lyric?id=${best.optLong("id")}&lv=1&yv=1", ua))
+        val yrc = parseYrc(o.optJSONObject("yrc")?.optString("lyric").orEmpty())
+        if (yrc.size >= 4) return Lyrics(yrc, null)
+        val lrc = parseLrc(o.optJSONObject("lrc")?.optString("lyric").orEmpty()).filterNot { CREDIT.containsMatchIn(it.text) || it.text.isBlank() }
+        return if (lrc.size >= 4) Lyrics(lrc, null) else null
+    }
+
+    /** NetEase "yrc": "[lineStart,dur](wordStart,dur,0)word(…)…" per line, times in ms. */
+    internal fun parseYrc(yrc: String): List<LyricLine> = yrc.lines().mapNotNull { line ->
+        val head = Regex("^\\[(\\d+),(\\d+)]").find(line) ?: return@mapNotNull null
+        val words = Regex("\\((\\d+),(\\d+),\\d+\\)([^(]*)").findAll(line).map { LyricWord(it.groupValues[1].toLong(), it.groupValues[3]) }.toList()
+        val text = words.joinToString("") { it.text }.trim()
+        if (text.isEmpty() || CREDIT.containsMatchIn(text)) return@mapNotNull null
+        val w = words.toMutableList()
+        if (w.isNotEmpty()) { w[0] = w[0].copy(text = w[0].text.trimStart()); w[w.lastIndex] = w.last().copy(text = w.last().text.trimEnd()) }
+        LyricLine(head.groupValues[1].toLong(), text, w)
+    }.sortedBy { it.timeMs }
+
+    /** KuGou: its matched lyric for the song's title, artist and length (line-timed). */
+    private suspend fun kugou(t: Track): Lyrics? {
+        val title = cleanTitle(t.title).ifEmpty { return null }
+        val lead = t.artist.split(',', '&').first().trim()
+        val dur = if (t.durationSec > 0) "&duration=${t.durationSec * 1000}" else ""
+        val cands = JSONObject(Http.getText("https://lyrics.kugou.com/search?ver=1&man=yes&client=pc&keyword=${enc("$lead - $title")}$dur", headers))
+            .optJSONArray("candidates") ?: return null
+        val c = (0 until cands.length()).mapNotNull { cands.optJSONObject(it) }
+            .map { it to matchScore(t, it.optString("song"), it.optString("singer"), it.optInt("duration") / 1000) }
+            .filter { it.second >= 4.0 }.maxByOrNull { it.second }?.first ?: return null
+        val d = JSONObject(Http.getText("https://lyrics.kugou.com/download?ver=1&client=pc&id=${c.optString("id")}&accesskey=${c.optString("accesskey")}&fmt=lrc&charset=utf8", headers))
+        val text = String(android.util.Base64.decode(d.optString("content"), android.util.Base64.DEFAULT), Charsets.UTF_8)
+        val lines = parseLrc(text).filterNot { CREDIT.containsMatchIn(it.text) || it.text.isBlank() }
+        return if (lines.size >= 4) Lyrics(lines, null) else null
+    }
 
     private suspend fun saavn(t: Track): Lyrics? {
         if (!t.id.startsWith("sv:")) return null

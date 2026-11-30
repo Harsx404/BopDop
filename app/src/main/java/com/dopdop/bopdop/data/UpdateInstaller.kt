@@ -29,20 +29,20 @@ sealed interface InstallState {
     data class Downloading(val fraction: Float) : InstallState
     /** Handed to Android's installer; waiting for it to answer. */
     data object Installing : InstallState
-    /** Downloaded and ready: one tap on Install opens Android's "Update BopDop?" screen. */
+    /** Downloaded and ready: one tap on Install opens Android's "Update Laya?" screen. */
     data object Ready : InstallState
-    /** Waiting for the user to allow "Install unknown apps" for BopDop. */
+    /** Waiting for the user to allow "Install unknown apps" for Laya. */
     data object NeedsPermission : InstallState
     data class Failed(val message: String) : InstallState
 }
 
 /**
  * One-tap update: downloads the release APK for this phone's processor and hands it to Android's
- * installer, which shows its own "Update BopDop?" confirmation. Needs "Install unknown apps" for
- * BopDop the first time; the app opens that switch when it's off.
+ * installer, which shows its own "Update Laya?" confirmation. Needs "Install unknown apps" for
+ * Laya the first time; the app opens that switch when it's off.
  *
  * Android only lets an app open that confirmation while the app is on screen, so it's never left
- * to chance: the confirmation is kept, opened straight away when BopDop is in front, and otherwise
+ * to chance: the confirmation is kept, opened straight away when Laya is in front, and otherwise
  * on the next return to the app, from a notification, or from the Install button. The work runs
  * in the installer's own scope, so leaving the Updates page doesn't cancel a download.
  */
@@ -60,19 +60,19 @@ object UpdateInstaller {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var job: Job? = null
 
-    /** BopDop has a screen showing (set by the app's root from its lifecycle). */
+    /** Laya has a screen showing (set by the app's root from its lifecycle). */
     @Volatile var visible = false
 
     /** What the Install button opens: Android's confirmation for the session, or the classic installer. */
     @Volatile private var confirm: Intent? = null
     @Volatile private var apk: File? = null
-    /** The confirmation was opened while BopDop was showing, so it's on screen now. */
+    /** The confirmation was opened while Laya was showing, so it's on screen now. */
     @Volatile private var shown = false
 
     /** The update waiting for the "Install unknown apps" switch; [resume] picks it up on return. */
     @Volatile private var waiting: AppUpdate? = null
 
-    /** True when Android lets BopDop install packages; otherwise opens that switch and returns false. */
+    /** True when Android lets Laya install packages; otherwise opens that switch and returns false. */
     fun ensureAllowed(context: Context): Boolean {
         if (context.packageManager.canRequestPackageInstalls()) return true
         runCatching {
@@ -133,7 +133,7 @@ object UpdateInstaller {
     }
 
     /**
-     * Keep [intent] as what Install opens, and open it now if BopDop is on screen. Otherwise a
+     * Keep [intent] as what Install opens, and open it now if Laya is on screen. Otherwise a
      * notification offers it and the next return to the app opens it.
      */
     private fun offer(context: Context, intent: Intent) {
@@ -165,7 +165,7 @@ object UpdateInstaller {
             else { waiting = null; _state.value = InstallState.Idle }
             return
         }
-        // The confirmation came while BopDop was away (Android won't open it then): open it now.
+        // The confirmation came while Laya was away (Android won't open it then): open it now.
         if (_state.value == InstallState.Ready && !shown) open(context)
     }
 
@@ -177,7 +177,7 @@ object UpdateInstaller {
             val tap = PendingIntent.getActivity(context, NOTIFICATION, Intent(intent), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
             nm.notify(NOTIFICATION, androidx.core.app.NotificationCompat.Builder(context, CHANNEL)
                 .setSmallIcon(com.dopdop.bopdop.R.drawable.ic_launcher_mono)
-                .setContentTitle("BopDop update downloaded")
+                .setContentTitle("Laya update downloaded")
                 .setContentText("Tap to install")
                 .setContentIntent(tap).setAutoCancel(true)
                 .setPriority(androidx.core.app.NotificationCompat.PRIORITY_HIGH)
@@ -187,7 +187,7 @@ object UpdateInstaller {
 
     private suspend fun download(context: Context, url: String): File = withContext(Dispatchers.IO) {
         val dir = File(context.cacheDir, "updates").apply { deleteRecursively(); mkdirs() }
-        val out = File(dir, "BopDop.apk")
+        val out = File(dir, "Laya.apk")
         _state.value = InstallState.Downloading(0f)
         Http.client.newCall(Request.Builder().url(url).build()).execute().use { r ->
             if (!r.isSuccessful) error("HTTP ${r.code}")
@@ -245,7 +245,7 @@ object UpdateInstaller {
                 }
                 PackageInstaller.STATUS_SUCCESS, PackageInstaller.STATUS_FAILURE_ABORTED -> { confirm = null; _state.value = InstallState.Idle }
                 PackageInstaller.STATUS_FAILURE_CONFLICT, PackageInstaller.STATUS_FAILURE_INCOMPATIBLE ->
-                    _state.value = InstallState.Failed("This build is signed differently. Uninstall BopDop, then install the new one.")
+                    _state.value = InstallState.Failed("This build is signed differently. Uninstall Laya, then install the new one.")
                 else -> _state.value = InstallState.Failed(intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE) ?: "Install failed")
             }
         }

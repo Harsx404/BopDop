@@ -154,14 +154,15 @@ fun HomeScreen() {
     val shelves = remember(matching, hero) {
         matching.map { sh -> if (sh === hero.from) sh.copy(tracks = sh.tracks.drop(featured.size)) else sh }
             .filter { it.tracks.size + it.cards.size >= 3 }
-            .take(MAX_SHELVES)
+            // The first few shelves, plus YouTube Music's mixes wherever they come (they're yours).
+            .let { all -> all.filterIndexed { i, sh -> i < MAX_SHELVES || sh.cards.any { c -> c.source == com.dopdop.bopdop.data.model.Source.YTM && com.dopdop.bopdop.data.ytm.YtMusic.isMix(c.rawId) } } }
     }
 
     val pull = androidx.compose.material3.pulltorefresh.rememberPullToRefreshState()
     androidx.compose.material3.pulltorefresh.PullToRefreshBox(
         isRefreshing = refreshing, onRefresh = { refreshing = true; home.retry() }, modifier = Modifier.fillMaxSize(), state = pull,
         indicator = {
-            if (Bop.pixel) Box(
+            if (Bop.festival) Box(
                 // The cauldron (or Diwali's diya) is drawn down with the pull and bubbles while Home reloads.
                 // It settles in the open strip under the header buttons, clear of the lanterns and spider.
                 Modifier.align(Alignment.TopCenter).windowInsetsPadding(WindowInsets.statusBars).size(64.dp).graphicsLayer {
@@ -178,7 +179,7 @@ fun HomeScreen() {
     ) {
         LazyColumn(state = list, modifier = Modifier.fillMaxSize().hazeSource(haze), contentPadding = LocalChromePadding.current) {
             item(key = "top") {
-                Box(if (Bop.pixel) Modifier.fillMaxWidth().height(138.dp) else Modifier) {
+                Box(if (Bop.festival) Modifier.fillMaxWidth().height(138.dp) else Modifier) {
                 // The festival's touch hangs behind the header and scrolls away with it.
                 if (festive.decor) festive.festival?.let { com.dopdop.bopdop.ui.festive.FestiveHomeDecor(it, Modifier.matchParentSize()) }
                 Row(
@@ -216,6 +217,7 @@ fun HomeScreen() {
                 com.dopdop.bopdop.ui.festive.DiwaliStoryCard(lib.settings.diwaliStory, { app.nav.navigate(Routes.DIWALI_STORY) { launchSingleTop = true } },
                     Modifier.padding(start = 20.dp, end = 20.dp, bottom = 14.dp))
             }
+            item(key = "crash") { com.dopdop.bopdop.ui.components.CrashBanner() }
             item(key = "update") { com.dopdop.bopdop.ui.components.UpdateBanner() }
             item(key = "grid") { if (mood == null) RecentsGrid(lib, current?.id) }
             item(key = "chips") {
